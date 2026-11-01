@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terrain climb timeline</title>
+<!--
+  BRIEF
+  GOAL:   a story told as a climb up one contour mountain: N labeled nodes stand on a peak in perspective,
+          the relief rises from a flat survey map, then a drawn path climbs from the first node at the foot
+          to the summit while a puck rides its tip, each node pops with a flattened ring pulse and a stake
+          draws up to its label, and a header counter rolls the passed-node count.
+  OUTPUT: one self-contained HTML file, no libraries. Every frame is renderAt(t), a pure function of t.
+          ?cut=site (default) 1920x1080, 60 fps, 7.5 s: the section as a desktop reader sees it, the scroll
+          scrub replaced by a steady scripted scroll (4.0 s for the whole climb).
+          ?cut=film 1920x1080, 30 fps, 10.0 s: a wider column (1760 px), 40 px labels and no date row (7 words
+          on screen), a slower climb (5.6 s), a 2 percent push toward the summit across the cut.
+          &theme=dark: the dark tokens. &reduced=1: the final frame, every node lit, no motion.
+  TIME:   entry E (site 0.4 s, film 0.6 s): relief 0 to 1 over 1.4 s (quart); dates rise 0.7 s (expo) from
+          E + 0.09 i, labels from E + 0.09 i + 0.06. Climb: a scripted scroll from A over D seconds (site
+          1.5 + 4.0, film 2.2 + 5.6), drawn through the scrub's lag (first order, tau 0.125 s). Node i lights
+          when the tip reaches its stop: dot 0.6 to 1 (spring 0.55, 2.2 Hz), color 0.15 s, pulse scale 1 to
+          2.2 (summit 3) and opacity 0.6 to 0 over 1.2 s (expo), stake 0.36 s (expo) after 0.08 s.
+  LOOK:   light: bg F7F9FB, ink 16283B, muted 46607A, line D8E0E8, accent 0F766E. dark: bg 0B1B2E,
+          ink E8EEF4, muted 9FB3C8, line 1F3A5A, accent 5AA3D6. Geist 700 labels (the source site's
+          display face has no license file), JetBrains Mono 400 dates, label and counter.
+  MOTION: quart 0.76,0,0.24,1 (relief) · expo 0.16,1,0.3,1 (rises, pulse, stakes) · springs by zeta and Hz.
+  BANNED: easing the climb's progress (it is a progress bar: linear under the scrub's lag); labels that
+          move after their entrance; glow or bloom on the puck; numbers in copy that are not sample data.
+  QA:     node lab/audit.mjs --copy --reduced --overflow; node lab/sheet.mjs (12 frames)
+
+  SEEK RECIPE: terrain.ts is pure (terrainGeometry(n, hs), pointAt(geo, u)), so a frame is the relief hs(t),
+  the climb progress p(t) and the time since each node lit, all closed form. window.__terrainPose(hs, p)
+  draws a settled pose for any relief and progress (the site's scroll progress u maps to p).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@700&family=JetBrains+Mono:wght@400&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #05080c; overflow: hidden; }
+  #stage {
+    position: absolute; left: 0; top: 0; overflow: hidden;
+    --W: 1920px;
+    --col: 1280px; --top: 236px; --pr: 20px;
+    --head: 12px; --head-lh: 16px; --rule: 24px;
+    --date: 12px; --date-lh: 16px; --date-row: 24px;
+    --label: 19px; --label-lh: 25px; --label-minh: 44px;
+    --gap-head: 56px; --gap-svg: 8px;
+    background: var(--bg); color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage[data-cut="film"] {
+    --col: 1760px; --top: 166px; --pr: 28px;
+    --head: 20px; --head-lh: 24px; --rule: 36px;
+    --date: 20px; --date-lh: 24px; --date-row: 34px;
+    --label: 40px; --label-lh: 46px; --label-minh: 52px;
+    --gap-head: 52px; --gap-svg: 14px;
+  }
+  /* the film keeps 7 words on screen: the section label and one word per node; the dates stay on the site */
+  #stage[data-cut="film"] .grid .date { display: none; }
+  #world { position: absolute; inset: 0; }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .section { position: absolute; left: calc((var(--W) - var(--col)) / 2); top: var(--top); width: var(--col); }
+
+  /* header: the section label with its accent rule, and the counter "0N / 06" */
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+  .head .label { display: flex; align-items: center; gap: 12px; margin: 0; font-size: var(--head); line-height: var(--head-lh); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .head .rule { display: block; width: var(--rule); height: 1px; background: var(--accent); }
+  .count { display: flex; align-items: center; gap: 6px; font-size: var(--head); line-height: var(--head-lh); color: var(--muted); }
+  .count .ink { color: var(--ink); }
+  .strip { position: relative; display: block; width: 1ch; height: var(--head-lh); margin-left: -6px; overflow: hidden; color: var(--ink); }
+  .strip > span { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; }
+  .strip > span > span { display: block; height: var(--head-lh); line-height: var(--head-lh); }
+
+  /* the label grid: one column per node, dates above labels, both rising out of masks */
+  .grid { position: relative; display: grid; margin: var(--gap-head) 0 0; padding: 0; list-style: none; }
+  .grid li { position: relative; display: flex; flex-direction: column; justify-content: flex-end; padding-right: var(--pr); }
+  .grid .date { display: block; height: var(--date-row); white-space: nowrap; font-size: var(--date); line-height: var(--date-lh); }
+  .grid .lab { position: relative; display: flex; align-items: flex-end; min-height: var(--label-minh); padding-bottom: 4px; font: 700 var(--label)/var(--label-lh) Geist, system-ui, sans-serif; letter-spacing: -0.005em; }
+  .mask { display: block; overflow: hidden; }
+  .lab .mask { padding-bottom: 2px; }
+  .mask > span { display: block; }
+
+  /* the terrain bleeds to the stage edges and fades out at its foot: the mask sits on a full-width wrapper */
+  .wrap {
+    position: relative; margin: var(--gap-svg) calc((var(--col) - var(--W)) / 2) 0; padding: 0 calc((var(--W) - var(--col)) / 2);
+    -webkit-mask-image: linear-gradient(to bottom, #000 86%, transparent); mask-image: linear-gradient(to bottom, #000 86%, transparent);
+  }
+  .wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  /* two layers: in the site cut the rings raster once per relief pose on their own layer, so the moving puck and climb never
+     re-raster part of them (partial raster left anti-aliasing noise on ring edges that depended on seek order).
+     The film cut repaints everything every frame anyway (its push scales the whole section). */
+  #stage[data-cut="site"] .wrap #terrainBase { will-change: transform; }
+  .wrap #terrain { position: absolute; top: 0; left: calc((var(--W) - var(--col)) / 2); width: var(--col); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="world">
+    <section class="section" id="section">
+      <div class="head">
+        <h2 class="label mono"><span class="rule"></span><span id="sectionLabel"></span></h2>
+        <span class="count mono" aria-hidden="true"><span class="ink">0</span><span class="strip"><span id="strip"></span></span><span>/</span><span id="total"></span></span>
+      </div>
+      <ol class="grid" id="grid" aria-label="Timeline"></ol>
+      <div class="wrap" id="wrap"><svg id="terrainBase" aria-hidden="true" focusable="false" fill="none"></svg><svg id="terrain" aria-hidden="true" focusable="false" fill="none"></svg></div>
+    </section>
+  </div>
+</div>
+<script>
+(function () {
+  // ---- cut, theme and copy (copy is sample data: on a site it is the `nodes` prop) ----
+  const q = new URLSearchParams(location.search);
+  const CUT = q.get('cut') === 'film' ? 'film' : 'site';
+  const THEME = q.get('theme') === 'dark' ? 'dark' : 'light';
+  const REDUCED = q.get('reduced') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const W = 1920, H = 1080;
+
+  const COPY = {
+    section: 'Story',
+    nodes: [
+      { id: 'start', label: 'Start', date: null },
+      { id: 'sketch', label: 'Sketch', date: 'Year 1' },
+      { id: 'workshop', label: 'Workshop', date: 'Year 2' },
+      { id: 'release', label: 'Release', date: 'Year 3' },
+      { id: 'growth', label: 'Growth', date: 'Year 4 to present' },
+      { id: 'summit', label: 'Summit', date: 'Next' },
+    ],
+  };
+  const N = COPY.nodes.length;
+
+  // ---- tokens (src/lib/motion.ts and story-tokens.css) ----
+  const PALETTE = {
+    light: { bg: '#f7f9fb', ink: '#16283b', muted: '#46607a', line: '#d8e0e8', accent: '#0f766e' },
+    dark: { bg: '#0b1b2e', ink: '#e8eef4', muted: '#9fb3c8', line: '#1f3a5a', accent: '#5aa3d6' },
+  };
+  const C = PALETTE[THEME];
+  const EASE = { expo: [0.16, 1, 0.3, 1], quart: [0.76, 0, 0.24, 1] };
+  const CSS_EASE = [0.25, 0.1, 0.25, 1];   // CSS `ease`: the dots' fill and stroke transition on the site
+  const TW_EASE = [0.4, 0, 0.2, 1];        // Tailwind's transition-colors curve: the labels on the site
+  const SPRING = { ui: { zeta: 0.85, hz: 3 }, playful: { zeta: 0.55, hz: 2.2 } };
+  const STAGGER = { line: 0.09 };
+
+  // ---- the clock: one entry, one scripted scroll per cut ----
+  const CUTS = {
+    site: { fps: 60, duration: 7.5, entry: 0.4, climbAt: 1.5, climb: 4.0, poster: 4.45, push: 0 },
+    film: { fps: 30, duration: 10.0, entry: 0.6, climbAt: 2.2, climb: 5.6, poster: 6.2, push: 0.02 },
+  };
+  const K = CUTS[CUT];
+  const TL = {
+    relief: 1.4,          // relief 0 to 1, quart
+    rise: 0.7,            // dates and labels out of their masks, expo
+    labelLag: 0.06,       // a label follows its date
+    color: 0.15,          // muted to ink, bg to accent
+    stake: 0.36, stakeAt: 0.08,
+    pulse: 1.2, pulseTo: 2.2, pulseSummit: 3,
+    popFrom: 0.6,
+    scrubTau: 0.125,      // GSAP scrub 0.5: a power3 catch-up restarted on every scroll event = first-order lag, tau 0.5 / 4
+  };
+
+  window.MOTION = { width: W, height: H, fps: K.fps, duration: K.duration, loop: false, poster: K.poster };
+  window.__ready = false;
+
+  // ---- pure helpers ----
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  function easeAt(e, x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    const [x1, y1, x2, y2] = e;
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    let s = x;
+    for (let i = 0; i < 8; i++) {
+      const fx = ((ax * s + bx) * s + cx) * s - x;
+      const dx = (3 * ax * s + 2 * bx) * s + cx;
+      if (Math.abs(fx) < 1e-6 || dx === 0) break;
+      s -= fx / dx;
+    }
+    return ((ay * s + by) * s + cy) * s;
+  }
+  function springAt(t, zeta, hz) {
+    if (t <= 0) return 0;
+    const w = 2 * Math.PI * hz;
+    if (zeta >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+    const wd = w * Math.sqrt(1 - zeta * zeta);
+    return 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+  }
+  function seeded(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, k) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(',')})`; };
+
+  // ---- terrain.ts (the same numbers; smoothClosed from the cover kit) ----
+  const VBW = 1280, VBH = 430;
+  const SQ = 0.5, PD = 1600, VX = VBW * 0.6, BASE_Y = 380, ELZ = 0.55, HMAX = 287, PROFILE = 1.6;
+  const RINGS = 16, VERTS = 96, NODE_Z = [40, 150, 60, 170, 90, 200], SEG = 28, DOT_INSET = 6;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const kOf = (gz) => 1 / (1 + Math.max(gz, -PD * 0.45) / PD);
+  const mod = (x, m) => ((x % m) + m) % m;
+  const fmt = (v) => { const r = Math.round(v * 100) / 100; return Object.is(r, -0) ? '0' : String(r); };
+  function smoothClosed(pts) {
+    const n = pts.length;
+    const p = (i) => pts[mod(i, n)];
+    let d = `M${fmt(p(0)[0])} ${fmt(p(0)[1])}`;
+    for (let i = 0; i < n; i++) {
+      const p0 = p(i - 1), p1 = p(i), p2 = p(i + 1), p3 = p(i + 2);
+      d += `C${fmt(p1[0] + (p2[0] - p0[0]) / 6)} ${fmt(p1[1] + (p2[1] - p0[1]) / 6)} ${fmt(p2[0] - (p3[0] - p1[0]) / 6)} ${fmt(p2[1] - (p3[1] - p1[1]) / 6)} ${fmt(p2[0])} ${fmt(p2[1])}`;
+    }
+    return `${d}Z`;
+  }
+  const project = (gx, gz, h) => { const k = kOf(gz); return [VX + (gx - VX) * k, BASE_Y - (gz * SQ + h) * k]; };
+  const groundX = (x, gz) => VX + (x - VX) / kOf(gz);
+  const HARM = (() => { const r = seeded(0x57a7); return Array.from({ length: 5 }, (_, i) => ({ h: i + 1, a: (0.06 / (i + 1)) / 2.28, p: r() * Math.PI * 2 })); })();
+  const RIDGE = 0.35;
+  function shape(theta, k) {
+    let g = 1 + 0.08 * Math.cos(2 * (theta - RIDGE));
+    for (const { h, a, p } of HARM) g += a * Math.cos(h * theta + p + 0.06 * k);
+    return g;
+  }
+  function frame(n) {
+    const col = (i) => (i / n) * VBW + DOT_INSET;
+    const zOf = (i) => NODE_Z[Math.min(i, NODE_Z.length - 1)];
+    const sz = zOf(n - 1), sx = groundX(col(n - 1), sz);
+    const fz = zOf(0), fx = groundX(col(0), fz);
+    return { col, zOf, sx, sz, R: Math.hypot(fx - sx, (fz - sz) / ELZ) * 1.08 };
+  }
+  function terrainGeometry(n, hs = 1) {
+    const { col, zOf, sx, sz, R } = frame(n);
+    const height = (gx, gz) => {
+      const dx = gx - sx, dz = (gz - sz) / ELZ;
+      const r = Math.hypot(dx, dz) / shape(Math.atan2(dz, dx), 0);
+      return r >= R ? 0 : hs * HMAX * Math.pow(1 - r / R, PROFILE);
+    };
+    const rings = [];
+    for (let k = 0; k < RINGS; k++) {
+      const f = (k + 1) / (RINGS + 1);
+      const r = R * (1 - Math.pow(f, 1 / PROFILE));
+      const h = hs * HMAX * f;
+      const pts = [];
+      for (let i = 0; i < VERTS; i++) {
+        const th = (i / VERTS) * Math.PI * 2;
+        const g = r * shape(th, k);
+        const [x, y] = project(sx + g * Math.cos(th), sz + ELZ * g * Math.sin(th), h);
+        pts.push([r1(x), r1(y)]);
+      }
+      rings.push(smoothClosed(pts));
+    }
+    const nodes = Array.from({ length: n }, (_, i) => {
+      const gz = zOf(i), gx = groundX(col(i), gz);
+      const [x, y] = project(gx, gz, height(gx, gz));
+      return { x: r1(x), y: r1(y), gx, gz };
+    });
+    const pts = [];
+    const at = (i) => nodes[Math.max(0, Math.min(n - 1, i))];
+    const stopsIdx = [0];
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+      for (let j = i === 0 ? 0 : 1; j <= SEG; j++) {
+        const t = j / SEG, t2 = t * t, t3 = t2 * t;
+        const cr = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        const gx = cr(p0.gx, p1.gx, p2.gx, p3.gx), gz = cr(p0.gz, p1.gz, p2.gz, p3.gz);
+        const [x, y] = project(gx, gz, height(gx, gz));
+        pts.push([r1(x), r1(y)]);
+      }
+      stopsIdx.push(pts.length - 1);
+    }
+    const lens = [0];
+    for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = lens[lens.length - 1] || 1;
+    const cum = lens.map((l) => l / total);
+    const stops = stopsIdx.map((i) => cum[i]);
+    const pathD = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join('');
+    return { rings, nodes, pathD, pts, cum, stops };
+  }
+  function groundGrid() {
+    const segs = [];
+    const line = (a, b) => segs.push(`M${r1(a[0])} ${r1(a[1])}L${r1(b[0])} ${r1(b[1])}`);
+    for (let gz = -100; gz <= 900; gz += 100) line(project(-VBW, gz, 0), project(VBW * 2.4, gz, 0));
+    for (let gx = -1600; gx <= 3200; gx += 200) line(project(gx, -150, 0), project(gx, 900, 0));
+    return segs.join('');
+  }
+  function pointAt(geo, u) {
+    const { pts, cum } = geo;
+    if (u <= 0) return pts[0];
+    if (u >= 1) return pts[pts.length - 1];
+    let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] < u) lo = mid; else hi = mid; }
+    const a = pts[lo], b = pts[hi];
+    const s = (u - cum[lo]) / ((cum[hi] - cum[lo]) || 1);
+    return [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+  }
+  const isIndex = (k) => k % 4 === 3;
+  const ringOpacity = (k) => (isIndex(k) ? 0.3 : 0.1 + (0.08 * k) / (RINGS - 1));
+  const ringTint = (k) => `color-mix(in srgb, var(--ink) ${((3 * (k + 1)) / RINGS).toFixed(2)}%, var(--bg))`;
+  const DOT_R = 5.5, STAKE_GAP = 9;
+  const FINAL = terrainGeometry(N, 1);
+  const GRID = groundGrid();
+
+  // ---- the scroll scrub in closed form: a steady scripted scroll u(t), drawn through the scrub's lag ----
+  function progressAt(t) {
+    const A = K.climbAt, D = K.climb, tau = TL.scrubTau;
+    if (t <= A) return 0;
+    let p;
+    if (t <= A + D) p = ((t - A) - tau * (1 - Math.exp(-(t - A) / tau))) / D;
+    else {
+      const end = (D - tau * (1 - Math.exp(-D / tau))) / D;
+      p = 1 - (1 - end) * Math.exp(-(t - A - D) / tau);
+    }
+    return p > 0.9995 ? 1 : p;
+  }
+  // When the tip reaches each node (TerrainTrack: lit when p > 0 and p >= stop - 0.004): bisection, set up once.
+  const LIT = FINAL.stops.map((st) => {
+    const th = Math.max(st - 0.004, 1e-6);
+    let lo = K.climbAt, hi = K.climbAt + K.climb + 4;
+    if (progressAt(hi) < th) return Infinity;
+    for (let i = 0; i < 48; i++) { const mid = (lo + hi) / 2; if (progressAt(mid) >= th) hi = mid; else lo = mid; }
+    return hi;
+  });
+
+  // ---- DOM ----
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), world = $('world'), svg = $('terrain'), strip = $('strip');
+  const NS = 'http://www.w3.org/2000/svg';
+  const make = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  let ui = null;
+  let lineH = 16;   // the counter's row height in px, read once at init
+
+  function build() {
+    stage.dataset.cut = CUT;
+    stage.style.width = `${W}px`;
+    stage.style.height = `${H}px`;
+    for (const k in C) stage.style.setProperty(`--${k}`, C[k]);
+    $('sectionLabel').textContent = COPY.section;
+    $('total').textContent = String(N).padStart(2, '0');
+    for (let d = 0; d <= N; d++) { const s = document.createElement('span'); s.textContent = String(d); strip.appendChild(s); }
+
+    const grid = $('grid');
+    grid.style.gridTemplateColumns = `repeat(${N}, minmax(0, 1fr))`;
+    const cols = COPY.nodes.map((it) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="date mono">${it.date ? '<span class="mask"><span></span></span>' : ''}</span><span class="lab"><span class="mask"><span></span></span></span>`;
+      const date = li.querySelector('.date .mask > span');
+      if (date) date.textContent = it.date;
+      const lab = li.querySelector('.lab .mask > span');
+      lab.textContent = it.label;
+      grid.appendChild(li);
+      return { dateRow: li.querySelector('.date'), date, lab };
+    });
+
+    const base = $('terrainBase');
+    for (const s of [base, svg]) s.setAttribute('viewBox', `0 0 ${VBW} ${VBH}`);
+    const defs = make('defs', {}, base);
+    const clip = make('clipPath', { id: 'tc-clip' }, defs);
+    make('rect', { x: -VBW, y: -4, width: VBW * 3, height: VBH + 4 }, clip);
+    const g = make('g', { 'clip-path': 'url(#tc-clip)' }, base);
+    make('path', { d: GRID, stroke: 'var(--ink)', 'stroke-opacity': 0.05, 'stroke-width': 1 }, g);
+    const rings = FINAL.rings.map((d, k) => {
+      const p = make('path', { d, stroke: 'var(--ink)', 'stroke-opacity': ringOpacity(k), 'stroke-width': isIndex(k) ? 1.25 : 1 }, g);
+      p.style.fill = ringTint(k);
+      return p;
+    });
+    const stakes = FINAL.nodes.map((nd) => {
+      const sg = make('g', {}, svg);
+      const base = make('line', { x1: nd.x, x2: nd.x, y1: nd.y - STAKE_GAP, y2: 0, stroke: 'var(--line)', 'stroke-width': 1 }, sg);
+      const acc = make('line', { x1: nd.x, x2: nd.x, y1: nd.y - STAKE_GAP, y2: 0, stroke: 'var(--accent)', 'stroke-width': 1, pathLength: 1, 'stroke-dasharray': '1 1' }, sg);
+      return { base, acc };
+    });
+    const trail = make('path', { stroke: 'var(--ink)', 'stroke-opacity': 0.28, 'stroke-width': 1, 'stroke-dasharray': '2 5', 'stroke-linecap': 'round' }, svg);
+    const climb = make('path', { stroke: 'var(--accent)', 'stroke-width': 1.75, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', pathLength: 1, 'stroke-dasharray': '1 1' }, svg);
+    const nodes = FINAL.nodes.map((nd, i) => {
+      const ng = make('g', {}, svg);
+      const pulse = make('ellipse', { rx: DOT_R + 1, ry: (DOT_R + 1) * 0.5, stroke: 'var(--accent)', 'stroke-width': 1, opacity: 0 }, ng);
+      const dot = make('circle', { r: DOT_R, 'stroke-width': 1.25 }, ng);
+      const pip = i === N - 1 ? make('circle', { r: 2 }, ng) : null;
+      return { g: ng, pulse, dot, pip };
+    });
+    const puck = make('g', { opacity: 0 }, svg);
+    make('circle', { r: 11, fill: 'var(--accent)', opacity: 0.15 }, puck);
+    make('circle', { r: 4.5, fill: 'var(--accent)', stroke: 'var(--bg)', 'stroke-width': 2 }, puck);
+
+    // The film's push centers on the summit: measured once from the layout (offsets ignore the player's scale).
+    const sec = $('section'), wrap = $('wrap');
+    const s = sec.offsetWidth / VBW;
+    const sum = FINAL.nodes[N - 1];
+    world.style.transformOrigin = `${(sec.offsetLeft + sum.x * s).toFixed(1)}px ${(sec.offsetTop + wrap.offsetTop + sum.y * s).toFixed(1)}px`;
+
+    ui = { cols, rings, stakes, trail, climb, nodes, puck };
+  }
+
+  let lastHs = -1;
+  // One pose: relief hs, climb progress p, age(i) = seconds since node i lit (negative: unlit), the counter value,
+  // and the label rise of node i (0 hidden, 1 in place).
+  function paint({ hs, p, age, count, rise }) {
+    const geo = hs >= 1 ? FINAL : terrainGeometry(N, hs);
+    if (hs !== lastHs) {
+      lastHs = hs;
+      ui.rings.forEach((el, k) => el.setAttribute('d', geo.rings[k]));
+      ui.trail.setAttribute('d', geo.pathD);
+      ui.climb.setAttribute('d', geo.pathD);
+      geo.nodes.forEach((nd, i) => {
+        ui.nodes[i].g.setAttribute('transform', `translate(${nd.x} ${nd.y})`);
+        ui.stakes[i].base.setAttribute('y1', String(Math.max(0, nd.y - STAKE_GAP)));
+        ui.stakes[i].acc.setAttribute('y1', String(Math.max(0, nd.y - STAKE_GAP)));
+      });
+    }
+    ui.climb.style.strokeDashoffset = (1 - p).toFixed(5);
+    const [px, py] = pointAt(geo, p);
+    ui.puck.setAttribute('transform', `translate(${px.toFixed(1)} ${py.toFixed(1)})`);
+    ui.puck.setAttribute('opacity', p > 0.002 && p < 0.998 ? '1' : '0');
+
+    for (let i = 0; i < N; i++) {
+      const a = age(i), on = a >= 0, n = ui.nodes[i], summit = i === N - 1;
+      const pop = on ? (a === Infinity ? 1 : TL.popFrom + (1 - TL.popFrom) * springAt(a, SPRING.playful.zeta, SPRING.playful.hz)) : TL.popFrom;
+      n.dot.setAttribute('transform', `scale(${pop.toFixed(4)})`);
+      const kc = on ? easeAt(CSS_EASE, a / TL.color) : 0;
+      n.dot.style.fill = mix(C.bg, C.accent, kc);
+      n.dot.style.stroke = mix(C.muted, C.accent, kc);
+      if (n.pip) n.pip.style.fill = on ? C.bg : C.muted;
+      if (on && Number.isFinite(a)) {
+        const e = easeAt(EASE.expo, a / TL.pulse);
+        n.pulse.setAttribute('transform', `scale(${(1 + ((summit ? TL.pulseSummit : TL.pulseTo) - 1) * e).toFixed(4)})`);
+        n.pulse.setAttribute('opacity', (0.6 * (1 - e)).toFixed(4));
+      } else n.pulse.setAttribute('opacity', '0');
+      ui.stakes[i].acc.style.strokeDashoffset = on ? (1 - easeAt(EASE.expo, (a - TL.stakeAt) / TL.stake)).toFixed(4) : '1';
+      const kt = on ? easeAt(TW_EASE, a / TL.color) : 0;
+      const col = mix(C.muted, C.ink, kt);
+      const c = ui.cols[i];
+      c.dateRow.style.color = col;
+      c.lab.style.color = col;
+      const [rd, rl] = rise(i);
+      if (c.date) c.date.style.transform = `translateY(${(105 * (1 - rd)).toFixed(3)}%)`;
+      c.lab.style.transform = `translateY(${(105 * (1 - rl)).toFixed(3)}%)`;
+    }
+    strip.style.transform = `translateY(${(-count * lineH).toFixed(3)}px)`;
+  }
+
+  function renderAt(t) {
+    if (!ui) return;
+    world.style.transform = K.push ? `scale(${(1 + K.push * clamp01(t / K.duration)).toFixed(5)})` : '';
+    if (REDUCED) {
+      paint({ hs: 1, p: 1, age: () => Infinity, count: N, rise: () => [1, 1] });
+      ui.puck.setAttribute('opacity', '0');
+      return;
+    }
+    const hs = easeAt(EASE.quart, (t - K.entry) / TL.relief);
+    const p = progressAt(t);
+    let count = 0;
+    for (const T of LIT) if (t >= T) count += springAt(t - T, SPRING.ui.zeta, SPRING.ui.hz);
+    paint({
+      hs, p, count,
+      age: (i) => t - LIT[i],
+      rise: (i) => {
+        const a = t - K.entry - i * STAGGER.line;
+        return [easeAt(EASE.expo, a / TL.rise), easeAt(EASE.expo, (a - TL.labelLag) / TL.rise)];
+      },
+    });
+  }
+
+  // A settled pose for any relief and climb progress (QA stills, or a site's scroll progress mapped to p).
+  window.__terrainPose = (hs = 1, p = 1) => {
+    if (!ui) return;
+    const reached = FINAL.stops.filter((st) => p > 0 && p >= st - 0.004).length;
+    paint({ hs, p, age: (i) => (i < reached ? Infinity : -1), count: reached, rise: () => [1, 1] });
+  };
+
+  function init() {
+    build();
+    lineH = parseFloat(getComputedStyle(stage).getPropertyValue('--head-lh')) || 16;
+    window.renderAt(0);
+    window.__ready = true;
+  }
+  window.renderAt = renderAt;
+
+  const fonts = document.fonts
+    ? Promise.all([document.fonts.load('700 32px Geist'), document.fonts.load('400 12px "JetBrains Mono"')]).catch(() => null)
+    : Promise.resolve();
+  fonts.then(init, init);
+})();
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

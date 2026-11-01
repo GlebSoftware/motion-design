@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Library</title>
+<style>
+  :root { --bg: #111111; --panel: #1A1A1A; --line: #2A2A2A; --text: #EDEAE4; --muted: #8E8A83; --accent: #E8572A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  header { padding: 40px 32px 8px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: end; justify-content: space-between; }
+  h1 { margin: 0; font-size: 34px; letter-spacing: -0.03em; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin-top: 6px; max-width: 64ch; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input[type=search] { background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 9px 14px; min-width: 220px; font: inherit; }
+  .chip { background: transparent; border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 7px 12px; cursor: pointer; font: 500 13px ui-monospace, Consolas, monospace; }
+  .chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  section { padding: 16px 32px 40px; }
+  h2 { font: 600 13px ui-monospace, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 18px 0 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .thumb { position: relative; aspect-ratio: 16 / 10; background: #0b0b0b; overflow: hidden; }
+  .thumb img, .thumb iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
+  .thumb .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font: 13px ui-monospace, monospace; }
+  .meta { padding: 14px 16px 16px; display: grid; gap: 8px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .title { font-weight: 600; font-size: 16px; }
+  .badge { font: 500 11px ui-monospace, Consolas, monospace; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); white-space: nowrap; }
+  .desc { color: var(--muted); font-size: 13.5px; }
+  .spec { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tags span { font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+  .links { display: flex; gap: 14px; font-size: 13px; }
+  .links a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line); }
+  .links a:hover { border-color: var(--accent); }
+  .empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 28px; }
+  code { font: 12.5px ui-monospace, Consolas, monospace; color: var(--text); }
+  footer { padding: 0 32px 40px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Motion Library<span>.</span></h1>
+    <div class="sub">Templates to start from and pieces saved from projects. Hover a card to play it. Generated from <code>catalog.js</code> (rebuild with <code>node lab/catalog.mjs</code>).</div>
+  </div>
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search titles, tags, engines">
+    <div id="engines" class="controls"></div>
+  </div>
+</header>
+<section><h2 id="gh">Gallery</h2><div class="grid" id="gallery"></div></section>
+<section><h2 id="th">Templates</h2><div class="grid" id="templates"></div></section>
+<footer id="foot"></footer>
+<script src="catalog.js"></script>
+<script>
+  const C = window.MOTION_CATALOG || { templates: [], gallery: [] };
+  const state = { q: '', engine: 'all' };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const spec = (m) => m.width ? `${m.width}×${m.height}${m.fps ? ` · ${m.fps} fps` : ''}${m.duration ? ` · ${m.duration}s` : ''}${m.loop ? ' · loop' : ''}` : (m.kind === 'ui' ? 'live UI' : m.kind === 'react' ? 'React components' : '');
+
+  function card(m) {
+    const base = m.dir + '/';
+    const entry = m.entry ? base + m.entry : null;
+    const poster = m.poster ? base + m.poster : null;
+    const playable = entry && m.width;
+    const isPiece = m.dir.startsWith('gallery/');
+    const links = [entry && `<a href="${esc(entry)}" target="_blank">Open</a>`,
+      m.contact && `<a href="${esc(base + m.contact)}" target="_blank">Contact sheet</a>`,
+      isPiece && m.prompt && `<a href="${esc(base + m.prompt)}" target="_blank">Prompt</a>`,
+      isPiece && `<a href="${esc(base + 'PROCESS.md')}" target="_blank">Process</a>`,
+      `<a href="${esc(base)}" target="_blank">Folder</a>`].filter(Boolean).join('');
+    const el = document.createElement('article');
+    el.className = 'card';
+    el.innerHTML = `<div class="thumb">${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="none">no poster</div>'}</div>
+      <div class="meta">
+        <div class="row"><span class="title">${esc(m.title)}</span><span class="badge">${esc(m.engine)}</span></div>
+        <div class="spec">${esc(spec(m))}${m.date ? ` · saved ${esc(m.date)}` : ''}</div>
+        <div class="desc">${esc(m.description || m.notes || '')}</div>
+        ${m.source?.project ? `<div class="spec">from ${esc(m.source.project)}</div>` : ''}
+        <div class="tags">${(m.tags || []).map((t) => `<span>${esc(t)}</span>`).join('')}</div>
+        <div class="links">${links}</div>
+      </div>`;
+    if (playable) {
+      const thumb = el.querySelector('.thumb');
+      let frame = null;
+      el.addEventListener('mouseenter', () => {
+        frame = document.createElement('iframe');
+        frame.src = entry + '?hud=0';
+        frame.setAttribute('loading', 'lazy');
+        thumb.appendChild(frame);
+      });
+      el.addEventListener('mouseleave', () => { frame?.remove(); frame = null; });
+    }
+    return el;
+  }
+
+  function matches(m) {
+    const hay = [m.title, m.engine, m.description, m.notes, ...(m.tags || []), ...(m.teaches || [])].join(' ').toLowerCase();
+    return (state.engine === 'all' || m.engine === state.engine) && (!state.q || hay.includes(state.q));
+  }
+
+  function render() {
+    for (const [key, el, h] of [['gallery', 'gallery', 'gh'], ['templates', 'templates', 'th']]) {
+      const list = C[key].filter(matches);
+      const box = document.getElementById(el);
+      box.replaceChildren(...list.map(card));
+      document.getElementById(h).textContent = `${key === 'gallery' ? 'Gallery' : 'Templates'} (${list.length})`;
+      if (!list.length) box.innerHTML = key === 'gallery' && !C.gallery.length
+        ? '<div class="empty">Nothing saved yet. When a piece turns out well in any project, the skill copies it here with <code>lab/save-piece.mjs</code>, along with its prompt and every follow-up.</div>'
+        : '<div class="empty">No matches.</div>';
+    }
+  }
+
+  const engines = ['all', ...new Set([...C.gallery, ...C.templates].map((m) => m.engine))];
+  document.getElementById('engines').replaceChildren(...engines.map((e) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (e === 'all' ? ' on' : '');
+    b.textContent = e;
+    b.onclick = () => { state.engine = e; document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b)); render(); };
+    return b;
+  }));
+  document.getElementById('q').addEventListener('input', (e) => { state.q = e.target.value.trim().toLowerCase(); render(); });
+  document.getElementById('foot').textContent = `Catalog generated ${C.generated ? new Date(C.generated).toLocaleString() : '—'} · ${C.templates.length} templates · ${C.gallery.length} saved pieces`;
+  render();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "title": "Kinetic Type (CSS)",
+  "slug": "kinetic-type-css",
+  "order": 2,
+  "engine": "css",
+  "kind": "video",
+  "width": 1080, "height": 1350, "fps": 60, "duration": 5, "loop": true,
+  "description": "A four-word statement that exits up, gets wiped by the accent, and rises back letter by letter. Zero animation JS: CSS @keyframes seeked through document.getAnimations().",
+  "teaches": ["CSS-only frame-exact motion", "per-letter stagger via CSS vars", "mask reveals", "accent wipe transition", "frame 0 = finished composition", "hidden reset under occlusion"],
+  "tags": ["typography", "kinetic", "loop", "4:5"]
+}

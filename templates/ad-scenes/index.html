@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ad Scenes: 30 s ad master, cutdowns and aspects</title>
+<!--
+  BRIEF (the director prompt this template answers; swap in the piece's own director prompt, then edit
+  TOKENS, LAYOUT, COPY, CAPTIONS, SCENES and CUTS below, in that order)
+  GOAL:   a 30 s performance ad for a generic to-do app. Someone with too much in their head sees loose
+          tasks land in one list, sort themselves and get checked off, then taps "Get the app".
+  OUTPUT: one self-contained HTML file, plain DOM + SVG, no libraries. Master 9:16 1080x1920, 30 fps.
+          ?aspect=9x16 | 16x9 | 1x1 | 4x5 recomposes from LAYOUT (window.MOTION follows the aspect).
+          ?cut=30 | 15 | 6 plays that cut's scene list from CUTS. ?safe=1 draws the text safe area
+          (S toggles it in preview). ?gif=1 drops the grain.
+  TIME:   120 BPM: 1 beat = 0.5 s = 15 f, 1 bar = 60 f. 30 s = 60 beats, 15 s = 30, 6 s = 12. Events are
+          written in beats; beatF computes every frame from its beat index.
+  ARC:    HOOK beats 0 to 3 · PROBLEM 4 to 11 · MECHANISM 12 to 35 (three steps of 8 beats) · PROOF 36 to 47
+          (calm 46 to 47) · CTA 48 to 51 (tap on 50) · END CARD 52 to 59 (still from 53.5 with a 1.5% push).
+          Cutdowns are re-directed: each cut is its own scene list, and scenes re-time to the beats a cut gives.
+  LOOK:   ground 0F0F0E, card F3F1EC, ink 161615, muted 6F6B64, accent FF5A1F only on checks, Next and the CTA.
+          Geist. Captions 700, each word goes grey 86827B to white F5F3EE over 0.2 s, landing on its beat.
+          Grain about 2%, seeded per frame. The product is a generic list app rebuilt from tokens.
+  MOTION: geometry on closed-form springs (zeta 0.62 for objects, 0.8 for UI); text never bounces; color
+          and opacity are tweens; one hero per scene; the camera pushes 3% across the cut and never parks.
+  COPY:   every COPY string is a sample DRAFT; replace them from the director prompt's A4. Nothing claims a
+          fact: the counts on screen are read from ITEMS. L2 and L3 are placeholders (wordmark, URL).
+  BANNED: prompts/ban-list.md, plus: logo intro, fade from black, confetti or sparkles on a check, bounce on
+          text, screenshots of a real app, a redrawn logo.
+  QA:     audit (9x16 and --query aspect=16x9); stills at the 8 named moments in NAMED below; low-res pass of
+          the 6 s cut (render.mjs --query "cut=6" --size 540x960). In the console: AD.extent() lists copy ink
+          outside the safe area at the current frame, AD.srt() returns captions as .srt for this cut,
+          AD.named() returns this cut's NAMED rows in the stills.json shape (stills.mjs --named page reads it),
+          and AD.beatmap() returns scenes, sound events and caption holds with frames. From the lab:
+          probe.mjs index.html --expr "AD.extent()" --named page --query "cut=30&aspect=9x16".
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;600;700&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d0d; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; overflow: hidden; background: #0F0F0E; font-family: 'Geist', ui-sans-serif, system-ui, sans-serif; }
+  #camera { position: absolute; inset: 0; }
+  .abs { position: absolute; left: 0; top: 0; }
+  #card { background: #F3F1EC; z-index: 1; }
+  #head { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; }
+  #today { color: #161615; font-weight: 600; letter-spacing: -0.015em; }
+  #count { color: #6F6B64; font-weight: 500; font-variant-numeric: tabular-nums; }
+  #clear { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #clearDot { border-radius: 50%; background: #FF5A1F; display: grid; place-items: center; }
+  #clearText { color: #161615; font-weight: 600; letter-spacing: -0.015em; }
+  #pillLabel { position: absolute; inset: 0; display: grid; place-items: center; color: #161615; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+  #items { position: absolute; inset: 0; z-index: 2; }
+  .item { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; }
+  .item .lbl { position: absolute; top: 0; color: #161615; font-weight: 500; white-space: nowrap; letter-spacing: -0.01em; }
+  .item .box { position: absolute; top: 50%; border-radius: 50%; box-sizing: border-box; display: grid; place-items: center; }
+  .item .strike { position: absolute; top: 50%; background: #161615; opacity: .55; }
+  .item .tag { position: absolute; top: 0; color: #6F6B64; font-weight: 500; white-space: nowrap; }
+  .item .rule { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #E2DED6; }
+  #next { z-index: 3; box-sizing: border-box; background: #FF5A1F; color: #161615; font-weight: 600; display: grid; place-items: center; }
+  #touch, #ring { z-index: 4; border-radius: 50%; box-sizing: border-box; }
+  #cap { position: absolute; z-index: 5; overflow: hidden; padding-bottom: .12em; color: #86827B; font-weight: 700; letter-spacing: -0.03em; line-height: 1.04; text-wrap: balance; }
+  #wmMask { position: absolute; z-index: 5; overflow: hidden; padding-bottom: .1em; }
+  #wm { color: #F5F3EE; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+  #url { z-index: 5; color: #86827B; font-weight: 500; letter-spacing: -0.005em; }
+  #grain { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: overlay; pointer-events: none; z-index: 9; }
+  #safe { position: absolute; z-index: 10; outline: 2px dashed #19c3ff; box-shadow: 0 0 0 9999px rgba(25, 195, 255, .14); pointer-events: none; display: none; }
+  #safe span { position: absolute; left: 8px; top: 6px; font: 600 22px/1 ui-monospace, Consolas, monospace; color: #19c3ff; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="camera">
+    <div id="card" class="abs">
+      <div id="head"><span id="today"></span><span id="count"></span></div>
+      <div id="clear">
+        <div id="clearDot"><svg width="100%" height="100%" viewBox="0 0 96 96"><path id="clearCheck" d="M29 49 L42 62 L68 35" fill="none" stroke="#161615" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1"/></svg></div>
+        <div id="clearText"></div>
+      </div>
+      <div id="pillLabel"></div>
+    </div>
+    <div id="items"></div>
+    <div id="next" class="abs"></div>
+    <div id="touch" class="abs"></div>
+    <div id="ring" class="abs"></div>
+    <div id="cap"><div id="capIn"></div></div>
+    <div id="wmMask"><div id="wm"></div></div>
+    <div id="url" class="abs"></div>
+  </div>
+  <canvas id="grain"></canvas>
+  <div id="safe"><span>text safe</span></div>
+</div>
+
+<script>
+window.__ready = false;
+const Q = new URLSearchParams(location.search);
+
+// ---------------------------------------------------------------- TOKENS (every number lives here)
+const BPM = 120, FPS = 30;
+const SPB = 60 / BPM;                                  // seconds per beat: 0.5
+const beatT = (b) => b * SPB;                          // beat index -> seconds
+const beatF = (b) => Math.round(b * SPB * FPS);        // beat index -> frame: frames always come from here
+const F = 1 / FPS;                                     // one frame in seconds
+const COLOR = {
+  ground: '#0F0F0E', card: '#F3F1EC', ink: '#161615', muted: '#6F6B64', rule: '#E2DED6', box: '#BDB8AF',
+  accent: '#FF5A1F', capDim: '#86827B', capLit: '#F5F3EE',
+};
+// contrast (computed): ink on card 16.4:1 · muted on card 4.6:1 · capDim on ground 5.0:1 · ink on accent 5.8:1
+const SPRING = {                                       // [zeta, Hz]; objects may overshoot, text never moves on one
+  obj: [0.62, 2.6], ui: [0.82, 2.4], edgeL: [0.8, 2.1], edgeR: [0.8, 2.7],
+};
+const TIME = {
+  word: 0.2,                     // a caption word goes grey to white over 0.2 s and lands on its beat
+  capIn: 0.32, capOut: 0.2,      // caption rises through its mask in, leaves up through it (exit at ~60%)
+  capLead: 0.4,                  // beats before a scene's end where its caption leaves
+  anticipate: 2 * F,             // beat-locked moves start 2 f early so they land on the beat
+  flight: 1,                     // beats a chip flies before it lands
+  swap: 4 * F,                   // content swaps with a blur
+  check: 4 * F, draw: 9 * F, strike: 12 * F, ring: 12 * F,
+  stagger: 2 * F,                // rows that make room start 2 f apart
+};
+const DRIFT = { x: 12, y: 9, rot: 1.4, wx: 0.9, wy: 0.7, wr: 0.6 };   // chips are mid-action from frame 0
+const POP = 0.07;                // a chip that interrupts grows 7%
+const ARC = 70;                  // px a chip arcs up in flight
+const SQUASH = 0.05;             // landing squash, volume kept
+const CAM = { push: 0.03, proof: 0.03, proofShort: 0.015, end: 0.015 };   // whole-cut push; hold pushes in PROOF and on the end card
+const GRAIN = { opacity: 0.3, tiles: 8 };
+
+// LAYOUT: one block per aspect. Motion lives in the scene code, so a new aspect is a new block that recomposes the frame.
+// safe = [x0, y0, x1, y1]: text, wordmark and CTA stay inside; picture may run past it.
+const LAYOUT = {
+  '9x16': { w: 1080, h: 1920, safe: [90, 250, 950, 1280],            // platform UI covers the top 250, bottom 640, right 130
+            cap: { x: 90, y: 300, w: 860, size: 92 }, card: { x: 100, y: 560, w: 820, k: 1 },
+            field: [90, 560, 950, 1260], cta: { cx: 520, cy: 800 }, end: { x: 90, y: 590, size: 132, pillY: 790, urlY: 940 } },
+  '16x9': { w: 1920, h: 1080, safe: [150, 90, 1770, 990],            // copy in the left third, the product on the right
+            cap: { x: 150, y: 380, w: 640, size: 88 }, card: { x: 900, y: 194, w: 800, k: 1 },
+            field: [880, 150, 1770, 930], cta: { cx: 1300, cy: 540 }, end: { x: 150, y: 330, size: 132, pillY: 530, urlY: 680 } },
+  '1x1':  { w: 1080, h: 1080, safe: [150, 90, 930, 990],
+            cap: { x: 150, y: 130, w: 780, size: 74 }, card: { x: 150, y: 340, w: 740, k: 0.86 },
+            field: [150, 330, 930, 960], cta: { cx: 540, cy: 600 }, end: { x: 150, y: 360, size: 120, pillY: 540, urlY: 680 } },
+  '4x5':  { w: 1080, h: 1350, safe: [90, 90, 990, 1260],
+            cap: { x: 90, y: 140, w: 880, size: 86 }, card: { x: 110, y: 420, w: 840, k: 1 },
+            field: [90, 410, 990, 1180], cta: { cx: 540, cy: 760 }, end: { x: 90, y: 470, size: 132, pillY: 670, urlY: 820 } },
+};
+const ASPECT = LAYOUT[Q.get('aspect')] ? Q.get('aspect') : '9x16';
+const L = LAYOUT[ASPECT];
+const K = L.card.k;
+const CARD = { x: L.card.x, y: L.card.y, w: L.card.w, head: 112 * K, row: 92 * K, pad: 28 * K, r: 44 * K };
+const ROW = { box: 44 * K, gap: 22 * K, font: 40 * K, tag: 28 * K, w: CARD.w - 2 * CARD.pad };
+const CHIP = { h: 88 * K, pad: 34 * K, r: 24 * K };
+const PILL = { cta: { w: 600 * K, h: 132 * K, font: 50 * K }, end: { w: 440 * K, h: 104 * K } };
+const NEXT = { h: 42 * K, pad: 16 * K, font: 24 * K };
+
+// ---------------------------------------------------------------- DATA: the product placeholder (generic, rebuilt from tokens)
+const ITEMS = [
+  { label: 'Renew passport', tag: 'Admin' },
+  { label: 'Book the dentist', tag: 'Health' },
+  { label: 'Plan the trip', tag: 'Home' },
+  { label: 'Fix the bike', tag: 'Home' },
+  { label: 'Send the draft', tag: 'Work' },
+  { label: 'Water the plants', tag: 'Home' },
+];
+const ORDER = { A: [0, 1, 2, 3, 4, 5], M: [4, 0, 1, 2, 3, 5], B: [4, 0, 5, 1, 2, 3] };  // as dropped, after sort 1, after sort 2
+const CHIP_POSE = [   // x, y as fractions of LAYOUT.field, rotation in degrees: a designed scatter
+  [0.25, 0.06, -6], [0.74, 0.21, 5], [0.31, 0.37, 3], [0.70, 0.54, -4], [0.27, 0.72, -2], [0.72, 0.92, 6],
+];
+
+// ---------------------------------------------------------------- COPY (all sample DRAFT; replace from A4)
+const COPY = {
+  D1: 'Too much in your head?',
+  D2: 'It’s all over the place.',
+  D3: 'Drop it in.',
+  D4: 'It sorts itself.',
+  D5: 'Check it off.',
+  D6: 'One list. All done.',
+  L1: 'Get the app',             // CTA
+  L2: 'Appname',                 // PLACEHOLDER wordmark: the real logo file goes here as supplied
+  L3: 'appname.example',         // PLACEHOLDER URL or store line
+};
+const UI = { today: 'Today', open: (n) => `${n} open`, next: 'Next', clear: 'All clear' };  // in-app strings (DRAFT)
+
+// CAPTIONS: one text layer at a time. Word beats are scene-local and land on the beat; with a voice-over, the VO's
+// word timestamps replace them 1:1. A scene shorter than the words need gets them compressed to fit.
+const CAPTIONS = [
+  { id: 'D1', scene: 'HOOK',    in: 0, words: [0, 0.5, 1, 1.5, 2] },
+  { id: 'D2', scene: 'PROBLEM', in: 0, words: [0.5, 1, 1.5, 2, 2.5] },
+  { id: 'D3', scene: 'STEP1',   in: 0, words: [0.5, 1, 1.5] },
+  { id: 'D4', scene: 'STEP2',   in: 0, words: [0.5, 1, 1.5] },
+  { id: 'D5', scene: 'STEP3',   in: 0, words: [0.5, 1, 1.5] },
+  { id: 'D6', scene: 'PROOF',   in: 0, words: [0.5, 1, 3.5, 4] },
+];
+
+// ---------------------------------------------------------------- SCENES (the 30 s master, in beats)
+// start/end are master beats; a cut may give a scene fewer beats, and the scene re-times its events to them.
+// needs: the story state a scene draws when it opens a cut · accepts: what it can follow · exit: what it leaves
+const SCENES = [
+  { id: 'HOOK',    section: 'HOOK',      start: 0,  end: 4,  copy: ['D1'], hero: 'six task chips already drifting; the question lights word by word' },
+  { id: 'PROBLEM', section: 'PROBLEM',   start: 4,  end: 12, copy: ['D2'], hero: 'chips interrupt one another, one pop every 1.5 beats' },
+  { id: 'STEP1',   section: 'MECHANISM', start: 12, end: 20, copy: ['D3'], hero: 'the card rises; chips fly in and land as rows every 3/4 beat' },
+  { id: 'STEP2',   section: 'MECHANISM', start: 20, end: 28, copy: ['D4'], hero: 'rows re-sort twice on springs; Next pops on the top row' },
+  { id: 'STEP3',   section: 'MECHANISM', start: 28, end: 36, copy: ['D5'], hero: 'three taps, three checks; Next slides to the next row' },
+  { id: 'PROOF',   section: 'PROOF',     start: 36, end: 48, copy: ['D6'], hero: 'the rest check off, the rows clear, the card lands on All clear; last 2 beats calm' },
+  { id: 'CTA',     section: 'CTA',       start: 48, end: 52, copy: ['L1'], hero: 'the card morphs into the CTA pill; tap on beat 2 (master beat 50)' },
+  { id: 'END',     section: 'END CARD',  start: 52, end: 60, copy: ['L2', 'L1', 'L3'], hero: 'the pill docks under the wordmark; still from beat 1.5' },
+];
+
+// CUTS: each cut is its own re-directed scene list. Every cut keeps a hook, the CTA and the end.
+// { id, beats (default: the scene's master length), from (start this many beats into the scene: mid-action hooks) }
+const CUTS = {
+  30: [{ id: 'HOOK' }, { id: 'PROBLEM' }, { id: 'STEP1' }, { id: 'STEP2' }, { id: 'STEP3' }, { id: 'PROOF' }, { id: 'CTA' }, { id: 'END' }],
+  15: [{ id: 'HOOK' }, { id: 'STEP1' }, { id: 'STEP2', beats: 4 }, { id: 'PROOF', beats: 4 }, { id: 'CTA' }, { id: 'END', beats: 6 }],
+  6:  [{ id: 'STEP2', beats: 4, from: 1 }, { id: 'PROOF', beats: 4 }, { id: 'END', beats: 4 }],
+};
+const CUT = CUTS[Q.get('cut')] ? Q.get('cut') : '30';
+
+// Named moments for the gate (stills.json rows): beat -> t is computed per cut from the timeline below.
+const NAMED = [
+  { id: 'H01', scene: 'HOOK',    b: 0,   should: 'frame 0 is finished: chips scattered, the question on screen, first word lit' },
+  { id: 'P01', scene: 'PROBLEM', b: 3.9, should: 'one chip popped forward, the others drifting; caption fully lit' },
+  { id: 'M01', scene: 'STEP1',   b: 3.2, should: 'card in place, half the chips landed as rows, one mid-flight' },
+  { id: 'M02', scene: 'STEP2',   b: 1.45, should: 'the hero row lifted mid-climb over the others' },
+  { id: 'M03', scene: 'STEP3',   b: 3.9, should: 'two rows checked and struck, Next on the third' },
+  { id: 'R01', scene: 'PROOF',   b: 6,   should: 'All clear card, caption fully lit, calm push' },
+  { id: 'C01', scene: 'CTA',     b: 2.05, should: 'accent pill pressed on the tap, ring expanding' },
+  { id: 'E01', scene: 'END',     b: 3,   should: 'wordmark, pill and URL held inside the safe area' },
+];
+
+// ---------------------------------------------------------------- PURE HELPERS (from kit/motion-tokens.js)
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+function cubicBezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t) => ((ax * t + bx) * t + cx) * t, sy = (t) => ((ay * t + by) * t + cy) * t, dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => { if (x <= 0) return 0; if (x >= 1) return 1; let t = x;
+    for (let i = 0; i < 8; i++) { const e = sx(t) - x; if (Math.abs(e) < 1e-7) return sy(t); const d = dx(t); if (Math.abs(d) < 1e-6) break; t -= e / d; }
+    let lo = 0, hi = 1; t = x; for (let i = 0; i < 30; i++) { const v = sx(t); if (Math.abs(v - x) < 1e-7) break; if (v < x) lo = t; else hi = t; t = (lo + hi) / 2; } return sy(t); };
+}
+const ease = {
+  outExpo: cubicBezier(0.16, 1, 0.3, 1), outQuint: cubicBezier(0.22, 1, 0.36, 1), outCubic: cubicBezier(0.33, 1, 0.68, 1),
+  move: cubicBezier(0.76, 0, 0.24, 1), inOutSine: cubicBezier(0.37, 0, 0.63, 1), inExpo: cubicBezier(0.7, 0, 0.84, 0),
+};
+function spring(t, zeta, f) {
+  if (t <= 0) return 0;
+  const w = 2 * Math.PI * f;
+  if (zeta >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+}
+const sp = (t, s) => spring(t, s[0], s[1]);
+// A value that retargets many times and stays a pure function of t: one step response per change.
+function track(t, keys, s) { let v = keys[0][1]; for (let i = 1; i < keys.length; i++) v += (keys[i][1] - keys[i - 1][1]) * sp(t - keys[i][0], s); return v; }
+const bump = (t, a, d) => Math.sin(Math.PI * seg(t, a, a + d));
+function hash(a, b, c) { let h = 2166136261 ^ a; h = Math.imul(h ^ b, 16777619); h = Math.imul(h ^ c, 2246822519); h ^= h >>> 13; h = Math.imul(h, 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+const mix = (a, b, p) => { const A = a.match(/\w\w/g).map((h) => parseInt(h, 16)), B = b.match(/\w\w/g).map((h) => parseInt(h, 16)); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], p))).join(',')})`; };
+
+// ---------------------------------------------------------------- POSES (shared by every scene)
+let CHIP_W = [], LABEL_W = [], NEXT_W = 0;            // measured in the real font once it loads
+function chipPose(i, T) {
+  const [fx, fy, rot] = CHIP_POSE[i], [x0, y0, x1, y1] = L.field, w = CHIP_W[i], ph = i * 1.9;
+  return {
+    x: clamp(x0 + fx * (x1 - x0), x0 + w / 2, x1 - w / 2) + DRIFT.x * K * Math.sin(T * DRIFT.wx + ph),
+    y: y0 + fy * (y1 - y0) + DRIFT.y * K * Math.sin(T * DRIFT.wy + ph * 1.3),
+    w, h: CHIP.h, rot: rot + DRIFT.rot * Math.sin(T * DRIFT.wr + ph),
+  };
+}
+const rowY = (slot) => CARD.y + CARD.head + CARD.row * (slot + 0.5);
+const rowPose = (slot) => ({ x: CARD.x + CARD.w / 2, y: rowY(slot), w: ROW.w, h: CARD.row, rot: 0 });
+const cardH = { full: CARD.head + ITEMS.length * CARD.row + CARD.pad, compact: CARD.head + 300 * K };
+const cardRect = (kind) => { const h = cardH[kind]; return { x: CARD.x, y: CARD.y + (cardH.full - h) / 2, w: CARD.w, h, r: CARD.r }; };
+const pillRect = (kind) => kind === 'cta'
+  ? { x: L.cta.cx - PILL.cta.w / 2, y: L.cta.cy - PILL.cta.h / 2, w: PILL.cta.w, h: PILL.cta.h, r: PILL.cta.h / 2 }
+  : { x: L.end.x, y: L.end.pillY, w: PILL.end.w, h: PILL.end.h, r: PILL.end.h / 2 };
+
+function blank() {
+  return {
+    items: ITEMS.map(() => ({ on: 0, x: 0, y: 0, w: 0, h: 0, rot: 0, s: 1, sx: 1, sy: 1, chip: 1, lift: 0, z: 0, check: 0, draw: 0, strike: 0, tag: 1, rule: 0, alpha: 1 })),
+    card: { on: 0, x: 0, y: 0, w: 0, h: 0, r: 0, accent: 0, head: 1, clear: 0, pop: 0, tick: 0, label: 0, labelScale: 1, press: 1, open: 0 },
+    next: { on: 0, y: 0, s: 0 },
+    touch: { on: 0, x: 0, y: 0, press: 0, ring: 0, light: false },
+    cap: null, end: { mark: 0, url: 0 }, camExtra: 0,
+  };
+}
+function setItem(it, p, chip) { it.on = 1; it.x = p.x; it.y = p.y; it.w = p.w; it.h = p.h; it.rot = p.rot; it.chip = chip; }
+const chipsAt = (st, T) => ITEMS.forEach((_, i) => setItem(st.items[i], chipPose(i, T), 1));
+function rowsAt(st, order, checked) {
+  order.forEach((i, slot) => {
+    const it = st.items[i]; setItem(it, rowPose(slot), 0); it.rule = slot < ITEMS.length - 1 ? 1 : 0;
+    if (slot < checked) it.check = it.draw = it.strike = 1;
+  });
+}
+function cardAt(st, kind, open) { Object.assign(st.card, cardRect(kind), { on: 1, open }); }
+function nextAt(st, order, slot, s) {          // Next sits at the row's right edge and covers that row's tag
+  Object.assign(st.next, { on: 1, y: rowY(slot), s });
+  order.forEach((i, k) => { st.items[i].tag = 1 - clamp(s * 3) * clamp(1 - Math.abs(k - slot) / 0.6); });
+}
+// A tap: the touch dot arrives 0.25 s early, presses on the beat, a ring leaves it.
+function tapAt(st, lt, tap, x, y, light = false) {
+  if (lt < tap - 0.25 || lt > tap + 0.55) return;
+  Object.assign(st.touch, { on: seg(lt, tap - 0.25, tap - 0.25 + TIME.swap) * (1 - seg(lt, tap + 0.3, tap + 0.55)), x, y,
+    press: bump(lt, tap - 2 * F, 6 * F), ring: seg(lt, tap, tap + TIME.ring), light });
+}
+function checkRow(it, lt, tap) {
+  it.check = seg(lt, tap, tap + TIME.check);
+  it.draw = ease.outQuint(seg(lt, tap + 2 * F, tap + 2 * F + TIME.draw));
+  it.strike = ease.outCubic(seg(lt, tap + 4 * F, tap + 4 * F + TIME.strike));
+}
+const boxCenter = (slot) => [CARD.x + CARD.pad + ROW.box / 2, rowY(slot)];
+
+// ---------------------------------------------------------------- DIRECT: one pure function per scene
+// draw(b, len, S, st, T): b = scene-local beat, len = the beats this cut gives it (+ from), S = story state on entry,
+// st = the frame state to fill, T = cut time in seconds (for drift that must stay continuous across scenes).
+// cues(len, S) -> [[beat, sound, extra]] for MOTION_SCORE, from the same timings as the picture.
+const POPS = [[0.5, 1], [2, 3], [3.5, 0], [5, 5], [6.5, 2]];               // [beat, chip]
+const LANDS = [1.5, 2.25, 3, 3.75, 4.5, 5.25];                             // beat each chip lands on its row
+const LAND_NOTES = ['D5', 'E5', 'F#5', 'A5', 'B5', 'D6'];
+const CHECK_NOTES = ['D5', 'E5', 'F#5', 'G5', 'A5', 'B5'];
+const sortTiming = (len) => len >= 8 ? { sorts: [1, 4], next: 6 } : { sorts: [0.75, 2], next: 3 };
+const tapTiming = (len) => len >= 8 ? [1, 3, 5] : [0.75, 1.75, 2.75];
+// PROOF: in the master, three taps, then the rows clear and the card lands on All clear. A short cut has no room for
+// that, so the remaining rows check off in a cascade and the scene ends on the finished list.
+function proofTiming(len, S) {
+  const long = len >= 8, left = ITEMS.length - S.checked;
+  const spacing = long ? 1 : Math.min(0.35, (len * 0.5 - 0.25) / Math.max(1, left));
+  const checks = Array.from({ length: left }, (_, k) => (long ? 0.5 : 0.25) + k * spacing);
+  const last = checks.length ? checks[checks.length - 1] : 0;
+  // rows take ~1.1 beats to leave and the card ~0.5 more to settle, so All clear pops 1.75 beats after the clear
+  return { long, checks, last, clear: long ? last + 1 : null, pop: long ? last + 2.75 : null, calm: long ? len - 2 : len };
+}
+
+const DIRECT = {
+  HOOK: {
+    needs: { where: 'chips', order: 'A', checked: 0 }, accepts: ['chips'], exit: () => ({}),
+    draw(b, len, S, st, T) { chipsAt(st, T); },
+    cues: () => [[0, 'pop', { note: 'D5' }], [1, 'tick'], [2, 'tick']],
+  },
+  PROBLEM: {
+    needs: { where: 'chips', order: 'A', checked: 0 }, accepts: ['chips'], exit: () => ({}), kick: true,
+    draw(b, len, S, st, T) {
+      chipsAt(st, T);
+      const lt = beatT(b);
+      for (const [pb, i] of POPS) {
+        if (pb > len - 1) continue;
+        const t0 = beatT(pb) - TIME.anticipate, it = st.items[i];
+        const up = sp(lt - t0, SPRING.obj) - sp(lt - t0 - 0.45, SPRING.ui);   // pops forward, settles back
+        if (Math.abs(up) < 0.002) continue;
+        it.s = 1 + POP * up; it.lift = clamp(up); it.z = 3; it.rot *= 1 - 0.6 * clamp(up);
+      }
+    },
+    cues: (len) => [...POPS.filter(([pb]) => pb <= len - 1).map(([pb]) => [pb, 'tick', { note: 2600 }]), [len - 0.5, 'swish', { length: 0.3 }]],
+  },
+  STEP1: {
+    needs: { where: 'chips', order: 'A', checked: 0 }, accepts: ['chips'], exit: () => ({ where: 'rows', order: 'A', checked: 0 }), kick: true,
+    draw(b, len, S, st, T) {
+      const lt = beatT(b);
+      cardAt(st, 'full', 0);
+      st.card.y = lerp(L.h + 60, CARD.y, sp(lt, SPRING.ui));              // the card rises in from below the frame
+      let open = 0;
+      ITEMS.forEach((_, i) => {
+        const it = st.items[i], land = beatT(LANDS[i]), go = land - beatT(TIME.flight);
+        const c = chipPose(i, T), r = rowPose(ORDER.A.indexOf(i));
+        if (lt < go) { setItem(it, c, 1); it.z = 2; return; }
+        const e = ease.move(seg(lt, go, land)), m = ease.outCubic(seg(lt, land - 0.2, land + 0.08));
+        Object.assign(it, { on: 1, x: lerp(c.x, r.x, e), y: lerp(c.y, r.y, e) - ARC * K * Math.sin(Math.PI * e),
+          w: lerp(c.w, r.w, m), h: lerp(c.h, r.h, m), rot: lerp(c.rot, 0, e), chip: 1 - m, z: e < 1 ? 4 : 0, rule: m * (i < ITEMS.length - 1) });
+        const sq = bump(lt, land, 4 * F); it.sx = 1 + SQUASH * sq; it.sy = 1 - SQUASH * sq;
+        if (lt >= land) open++;
+      });
+      st.card.open = open;
+    },
+    cues: () => [[0.5, 'whoosh', { length: 0.4 }], ...LANDS.map((l, i) => [l, 'pop', { note: LAND_NOTES[i] }])],
+  },
+  STEP2: {
+    needs: { where: 'rows', order: 'A', checked: 0 }, accepts: ['rows'], exit: () => ({ order: 'B' }), kick: true,
+    draw(b, len, S, st, T) {
+      const lt = beatT(b), tm = sortTiming(len), steps = [S.order, 'M', 'B'];
+      cardAt(st, 'full', ITEMS.length - S.checked);
+      rowsAt(st, ORDER[S.order], S.checked);
+      ITEMS.forEach((_, i) => {
+        const it = st.items[i];
+        const keys = steps.map((o, k) => [k ? beatT(tm.sorts[k - 1]) - TIME.anticipate + TIME.stagger * ORDER[o].indexOf(i) : 0, rowY(ORDER[o].indexOf(i))]);
+        it.y = track(lt, keys, SPRING.ui);
+        for (let k = 1; k < steps.length; k++) {                             // the row that climbs is the hero: lifted, on top
+          if (ORDER[steps[k - 1]].indexOf(i) - ORDER[steps[k]].indexOf(i) < 2) continue;
+          const l = bump(lt, keys[k][0], 0.62);
+          if (l > it.lift) { it.lift = l; it.z = 4; it.s = 1 + 0.025 * l; }
+        }
+      });
+      const s = sp(lt - (beatT(tm.next) - TIME.anticipate), SPRING.obj);
+      if (s > 0) nextAt(st, ORDER.B, 0, s);
+    },
+    cues: (len) => { const tm = sortTiming(len); return [...tm.sorts.map((s) => [s, 'swish', { length: 0.25 }]), [tm.next, 'blip']]; },
+  },
+  STEP3: {
+    needs: { where: 'rows', order: 'B', checked: 0 }, accepts: ['rows'], exit: (S) => ({ checked: Math.min(ITEMS.length, S.checked + 3) }), kick: true,
+    draw(b, len, S, st, T) {
+      const lt = beatT(b), order = ORDER[S.order], taps = tapTiming(len).map(beatT);
+      rowsAt(st, order, S.checked);
+      let done = S.checked;
+      taps.forEach((tap, k) => {
+        const slot = S.checked + k; if (slot >= ITEMS.length) return;
+        checkRow(st.items[order[slot]], lt, tap);
+        tapAt(st, lt, tap, ...boxCenter(slot));
+        if (lt >= tap) done++;
+      });
+      cardAt(st, 'full', ITEMS.length - done);
+      const keys = [[0, S.checked], ...taps.map((tap, k) => [tap + 6 * F, Math.min(ITEMS.length - 1, S.checked + k + 1)])];
+      nextAt(st, order, track(lt, keys, SPRING.ui), 1);
+    },
+    cues: (len) => tapTiming(len).map((t) => [t, 'thock']),
+  },
+  PROOF: {
+    needs: { where: 'rows', order: 'B', checked: 3 }, accepts: ['rows'], kick: true,
+    exit: (S, len) => ({ where: len >= 8 ? 'clear' : 'rows', checked: ITEMS.length, cam: len >= 8 ? CAM.proof : CAM.proofShort }),
+    calm: (len, S) => len - proofTiming(len, S).calm,
+    draw(b, len, S, st, T) {
+      const lt = beatT(b), order = ORDER[S.order], P = proofTiming(len, S);
+      rowsAt(st, order, S.checked);
+      let done = S.checked;
+      P.checks.forEach((cb, k) => {
+        const slot = S.checked + k, tap = beatT(cb);
+        checkRow(st.items[order[slot]], lt, tap);
+        if (P.long) tapAt(st, lt, tap, ...boxCenter(slot));
+        if (lt >= tap) done++;
+      });
+      const nextKeys = [[0, S.checked], ...P.checks.map((cb, k) => [beatT(cb) + 6 * F, Math.min(ITEMS.length - 1, S.checked + k + 1)])];
+      // Next follows the taps in the master; a cascade outruns it, so there it leaves on the first check
+      const leave = beatT(P.long ? P.last : P.checks.length ? P.checks[0] : 0);
+      const nextOn = 1 - seg(lt, leave, leave + 0.15);
+      if (nextOn > 0) nextAt(st, order, track(lt, nextKeys, SPRING.ui), nextOn);
+      cardAt(st, 'full', ITEMS.length - done);
+      if (P.clear === null) { st.camExtra += CAM.proofShort * ease.inOutSine(seg(b, P.last, len)); return; }   // rows still on screen
+      // clear: rows leave top to bottom (fast exits), the card settles to its compact size, All clear pops in
+      const tc = beatT(P.clear), tp = beatT(P.pop);
+      order.forEach((i, slot) => {
+        const x = ease.inExpo(seg(lt, tc + slot * TIME.stagger, tc + slot * TIME.stagger + 0.2));
+        st.items[i].alpha = 1 - x; st.items[i].y -= 16 * K * x;
+      });
+      const h = track(lt, [[0, cardH.full], [tc + 0.2 + (ITEMS.length - 1) * TIME.stagger, cardH.compact]], SPRING.ui);   // after the rows have gone
+      Object.assign(st.card, { h, y: CARD.y + (cardH.full - h) / 2, clear: seg(lt, tp - TIME.swap, tp),
+        pop: sp(lt - (tp - TIME.anticipate), SPRING.obj), tick: ease.outQuint(seg(lt, tp + 2 * F, tp + 2 * F + TIME.draw)) });
+      st.camExtra += CAM.proof * ease.inOutSine(seg(b, P.pop, len));        // the hold pushes in; it never parks
+    },
+    cues: (len, S) => { const P = proofTiming(len, S);
+      return [...P.checks.map((c, k) => [c, P.long ? 'thock' : 'ting', { note: CHECK_NOTES[k] }]), ...(P.long ? [[P.pop, 'ting', { note: 'A5' }], [len - 1.5, 'riser', { length: beatT(1.5) }]] : [])]; },
+  },
+  CTA: {
+    needs: { where: 'clear', order: 'B', checked: 6 }, accepts: ['clear', 'rows'], exit: () => ({ where: 'pill' }),
+    draw(b, len, S, st, T) {
+      const lt = beatT(b), from = cardRect(S.where === 'clear' ? 'compact' : 'full'), to = pillRect('cta');
+      if (S.where === 'rows') { rowsAt(st, ORDER[S.order], S.checked); st.items.forEach((it) => { it.alpha = 1 - seg(lt, 0, TIME.swap); }); }
+      morph(st, lt, from, to, S.where === 'clear' ? 1 : 0, 0);
+      st.card.label = seg(lt, beatT(0.7), beatT(0.7) + 0.15);
+      const tap = beatT(2);
+      st.card.press = 1 - 0.04 * bump(lt, tap - 2 * F, 6 * F);
+      tapAt(st, lt, tap, L.cta.cx + PILL.cta.w * 0.34, L.cta.cy + PILL.cta.h * 0.1, true);   // past the label's end
+    },
+    cues: () => [[0, 'whoosh', { length: 0.35 }], [2, 'thock']],
+  },
+  END: {
+    needs: { where: 'pill', order: 'B', checked: 6 }, accepts: ['pill', 'clear', 'rows'], exit: () => ({ where: 'end' }),
+    draw(b, len, S, st, T) {
+      const lt = beatT(b), was = S.where;
+      const from = was === 'pill' ? pillRect('cta') : cardRect(was === 'clear' ? 'compact' : 'full');
+      if (was === 'rows') { rowsAt(st, ORDER[S.order], S.checked); st.items.forEach((it) => { it.alpha = 1 - seg(lt, 0, TIME.swap); }); }
+      morph(st, lt, from, pillRect('end'), was === 'clear' ? 1 : 0, was === 'pill' ? 1 : 0);
+      st.card.label = was === 'pill' ? 1 : seg(lt, beatT(0.5), beatT(0.5) + 0.15);
+      st.card.labelScale = st.card.h / PILL.cta.h;
+      st.end.mark = ease.outExpo(seg(lt, beatT(0.25), beatT(0.25) + 0.5));
+      st.end.url = ease.outCubic(seg(lt, beatT(0.75), beatT(0.75) + 0.4));
+      st.camExtra += CAM.end * ease.inOutSine(seg(b, 1.5, len));
+    },
+    cues: () => [[0.25, 'ting', { note: 'D6' }], [0.25, 'ting', { note: 'A5' }]],
+  },
+};
+// The card as one element that never cuts: two edges on different springs (the leading edge stretches ahead),
+// color and contents as tweens.
+function morph(st, lt, from, to, wasClear, wasPill) {
+  const eL = sp(lt, SPRING.edgeL), eR = sp(lt, SPRING.edgeR), eV = sp(lt, SPRING.ui);
+  const x0 = lerp(from.x, to.x, eL), x1 = lerp(from.x + from.w, to.x + to.w, eR);
+  const y0 = lerp(from.y, to.y, eV), y1 = lerp(from.y + from.h, to.y + to.h, eV);
+  Object.assign(st.card, { on: 1, x: x0, y: y0, w: x1 - x0, h: y1 - y0, r: Math.min((y1 - y0) / 2, lerp(from.r, to.r, ease.outCubic(seg(lt, 0, 0.35)))),
+    accent: wasPill ? 1 : ease.outCubic(seg(lt, 0, 0.3)), head: wasPill ? 0 : 1 - seg(lt, 0, TIME.swap),
+    clear: wasClear ? 1 - seg(lt, 0, TIME.swap) : 0, pop: 1, tick: 1, open: 0 });
+}
+
+// ---------------------------------------------------------------- TIMELINE: a cut's scene list -> beats, story state, checks
+function buildTimeline(key) {
+  const scenes = []; let at = 0, S = null;
+  for (const entry of CUTS[key]) {
+    const meta = SCENES.find((s) => s.id === entry.id), def = DIRECT[entry.id];
+    const from = entry.from || 0, beats = entry.beats ?? meta.end - meta.start - from, len = from + beats;
+    if (!S) S = { cam: 0, ...def.needs };
+    else if (!def.accepts.includes(S.where)) console.warn(`cut ${key}: ${entry.id} cannot follow a scene that leaves "${S.where}"`);
+    scenes.push({ id: entry.id, meta, def, at, from, beats, len, S: { ...S } });
+    S = { ...S, cam: 0, ...def.exit(S, len) };
+    at += beats;
+  }
+  return { scenes, beats: at };
+}
+const TL = buildTimeline(CUT);
+const sceneAt = (b) => TL.scenes.find((s) => b < s.at + s.beats) || TL.scenes[TL.scenes.length - 1];
+const cutBeat = (id, b) => { const s = TL.scenes.find((x) => x.id === id); return s ? s.at + b - s.from : null; };
+
+// Captions per scene, word beats compressed to fit when a cut shortens the scene
+function captionFor(sc) {
+  const c = CAPTIONS.find((x) => x.scene === sc.id); if (!c) return null;
+  const words = COPY[c.id].split(' '), last = c.words[c.words.length - 1], room = sc.len - TIME.capLead - 1.5;
+  const k = last > room ? Math.max(0, room - c.in) / Math.max(1e-6, last - c.in) : 1;
+  if (words.length !== c.words.length) console.warn(`CAPTIONS ${c.id}: ${words.length} words, ${c.words.length} beats`);
+  return { id: c.id, words, in: c.in, beats: c.words.map((w) => c.in + (w - c.in) * k) };
+}
+TL.scenes.forEach((s) => { s.cap = captionFor(s); });
+
+const POSTER = beatT(cutBeat('STEP3', 3.6) ?? cutBeat('PROOF', 3) ?? cutBeat('END', 2));
+window.MOTION = { width: L.w, height: L.h, fps: FPS, duration: beatT(TL.beats), loop: false, poster: POSTER, bpm: BPM, cut: CUT, aspect: ASPECT };
+
+// ---------------------------------------------------------------- ELEMENTS
+const $ = (id) => document.getElementById(id);
+const el = { stage: $('stage'), camera: $('camera'), card: $('card'), head: $('head'), today: $('today'), count: $('count'), clear: $('clear'),
+  clearDot: $('clearDot'), clearCheck: $('clearCheck'), clearText: $('clearText'), pillLabel: $('pillLabel'), items: $('items'), next: $('next'),
+  touch: $('touch'), ring: $('ring'), cap: $('cap'), capIn: $('capIn'), wmMask: $('wmMask'), wm: $('wm'), url: $('url'), grain: $('grain'), safe: $('safe') };
+const RENDER = Q.has('render'), GIF = Q.has('gif');
+const px = (v) => `${v}px`;
+function build() {
+  el.today.textContent = UI.today; el.clearText.textContent = UI.clear; el.pillLabel.textContent = COPY.L1; el.next.textContent = UI.next;
+  el.wm.textContent = COPY.L2; el.url.textContent = COPY.L3;
+  Object.assign(el.head.style, { height: px(CARD.head), padding: `0 ${CARD.pad + 6 * K}px` });
+  el.today.style.fontSize = px(44 * K); el.count.style.fontSize = px(30 * K);
+  Object.assign(el.clearDot.style, { width: px(104 * K), height: px(104 * K), marginBottom: px(26 * K) });
+  el.clearText.style.fontSize = px(44 * K); el.pillLabel.style.fontSize = px(PILL.cta.font);
+  Object.assign(el.next.style, { height: px(NEXT.h), borderRadius: px(NEXT.h / 2), fontSize: px(NEXT.font), padding: `0 ${NEXT.pad}px` });
+  Object.assign(el.cap.style, { left: px(L.cap.x), top: px(L.cap.y), width: px(L.cap.w), fontSize: px(L.cap.size) });
+  Object.assign(el.wmMask.style, { left: px(L.end.x), top: px(L.end.y) }); el.wm.style.fontSize = px(L.end.size);
+  el.url.style.fontSize = px(44 * K);
+  el.items.innerHTML = ITEMS.map((it) => `<div class="item"><div class="box"><svg width="100%" height="100%" viewBox="0 0 44 44"><path d="M13 22.5 L19.5 29 L31.5 16" fill="none" stroke="#161615" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1"/></svg></div><div class="lbl">${it.label}</div><div class="strike"></div><div class="tag">${it.tag}</div><div class="rule"></div></div>`).join('');
+  el.rows = [...el.items.children].map((n) => ({ n, box: n.children[0], path: n.querySelector('path'), lbl: n.children[1], strike: n.children[2], tag: n.children[3], rule: n.children[4] }));
+  el.rows.forEach((r) => {
+    Object.assign(r.box.style, { width: px(ROW.box), height: px(ROW.box), marginTop: px(-ROW.box / 2), left: px(0) });
+    r.lbl.style.fontSize = px(ROW.font); r.tag.style.fontSize = px(ROW.tag);
+    Object.assign(r.strike.style, { height: px(3 * K), marginTop: px(-1.5 * K) });
+  });
+  const [s0, s1, s2, s3] = L.safe;
+  Object.assign(el.safe.style, { left: px(s0), top: px(s1), width: px(s2 - s0), height: px(s3 - s1) });
+  if (Q.get('safe') === '1') el.safe.style.display = 'block';
+  el.grain.width = Math.round(L.w / 2); el.grain.height = Math.round(L.h / 2);
+  if (GIF) el.grain.style.display = 'none';
+}
+function measure() {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = `500 ${ROW.font}px Geist`;
+  LABEL_W = ITEMS.map((it) => c.measureText(it.label).width);
+  CHIP_W = LABEL_W.map((w) => w + 2 * CHIP.pad);
+  c.font = `600 ${NEXT.font}px Geist`;
+  NEXT_W = c.measureText(UI.next).width + 2 * NEXT.pad;
+}
+// Grain: a few seeded tiles baked once (full-range noise blended as overlay at 30%, about 2% on screen);
+// frame f shows tile f mod n, so frames stay deterministic. Per-frame per-pixel noise would cost ~100 ms a frame.
+let GRAIN_TILES = null;
+function grainTile(f) {
+  if (!GRAIN_TILES) {
+    const g = el.grain.getContext('2d'), W = el.grain.width, H = el.grain.height;
+    GRAIN_TILES = Array.from({ length: GRAIN.tiles }, (_, k) => {
+      const img = g.createImageData(W, H), d = img.data;
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) { d[i] = d[i + 1] = d[i + 2] = hash(p, k, 11) * 255; d[i + 3] = 255; }
+      return img;
+    });
+    el.grain.style.opacity = GRAIN.opacity;
+  }
+  el.grain.getContext('2d').putImageData(GRAIN_TILES[f % GRAIN.tiles], 0, 0);
+}
+
+// ---------------------------------------------------------------- PAINT: frame state -> DOM
+const box = (n, x, y, w, h, extra = '') => { n.style.width = px(w); n.style.height = px(h); n.style.transform = `translate(${x}px, ${y}px) ${extra}`; };
+const show = (n, v) => { n.style.opacity = v <= 0 ? 0 : v >= 1 ? 1 : v.toFixed(4); n.style.visibility = v <= 0 ? 'hidden' : ''; };   // '' inherits a hidden parent
+const blur = (n, v, amt = 8) => { n.style.filter = v > 0.999 || v <= 0 ? 'none' : `blur(${((1 - v) * amt).toFixed(2)}px)`; };
+let capId = null;
+function paint(st) {
+  const c = st.card;
+  show(el.card, c.on);
+  if (c.on) {
+    box(el.card, c.x, c.y, c.w, c.h, c.press !== 1 ? `scale(${c.press})` : '');
+    el.card.style.borderRadius = px(c.r);
+    el.card.style.background = c.accent > 0 ? mix(COLOR.card.slice(1), COLOR.accent.slice(1), c.accent) : COLOR.card;
+    show(el.head, c.head); el.count.textContent = UI.open(c.open);
+    show(el.clear, c.clear); blur(el.clear, c.clear, 6);
+    el.clearDot.style.transform = `scale(${c.pop.toFixed(4)})`;
+    el.clearCheck.setAttribute('stroke-dashoffset', (1 - c.tick).toFixed(4));
+    show(el.pillLabel, c.label); blur(el.pillLabel, c.label, 8);
+    el.pillLabel.style.transform = `scale(${c.labelScale.toFixed(4)})`;
+  }
+  st.items.forEach((it, i) => {
+    const r = el.rows[i], v = it.on * it.alpha;
+    show(r.n, v); if (v <= 0) return;
+    const row = 1 - it.chip;
+    box(r.n, it.x - it.w / 2, it.y - it.h / 2, it.w, it.h, `rotate(${it.rot.toFixed(3)}deg) scale(${(it.s * it.sx).toFixed(4)}, ${(it.s * it.sy).toFixed(4)})`);
+    r.n.style.zIndex = it.z;
+    const bg = Math.max(it.chip, clamp(it.lift * 4));
+    r.n.style.background = bg > 0 ? `rgba(243,241,236,${bg.toFixed(3)})` : 'transparent';
+    r.n.style.borderRadius = px(lerp(0, CHIP.r, Math.max(it.chip, it.lift * 0.6)));
+    // shadows only where they read (a lifted row over the light card); on the near-black ground a blurred shadow
+    // moves pixels by a few levels at most, and its blur raster changed with seek history (audit determinism)
+    r.n.style.boxShadow = it.lift > 0.001 ? `0 ${16 * K}px ${40 * K}px rgba(22,22,21,${(0.22 * it.lift).toFixed(3)})` : 'none';
+    const lx = lerp(CHIP.pad, ROW.box + ROW.gap, row);
+    Object.assign(r.lbl.style, { left: px(lx), lineHeight: px(it.h), color: it.check > 0 ? mix(COLOR.ink.slice(1), COLOR.muted.slice(1), it.check) : COLOR.ink });
+    show(r.box, row);
+    r.box.style.border = `${3 * K}px solid ${it.check > 0 ? mix(COLOR.box.slice(1), COLOR.accent.slice(1), it.check) : COLOR.box}`;
+    r.box.style.background = it.check > 0 ? `rgba(255,90,31,${it.check.toFixed(3)})` : 'transparent';
+    r.path.setAttribute('stroke-dashoffset', (1 - it.draw).toFixed(4));
+    Object.assign(r.strike.style, { left: px(lx - 4 * K), width: px((LABEL_W[i] + 8 * K) * it.strike) });
+    show(r.tag, row * it.tag); r.tag.style.lineHeight = px(it.h); r.tag.style.right = px(0);
+    show(r.rule, it.rule * row);
+  });
+  show(el.next, st.next.on ? clamp(st.next.s * 2.5) : 0);
+  if (st.next.on) {
+    el.next.style.width = px(NEXT_W);
+    el.next.style.transform = `translate(${CARD.x + CARD.w - CARD.pad - NEXT_W}px, ${st.next.y - NEXT.h / 2}px) scale(${(0.5 + 0.5 * st.next.s).toFixed(4)})`;
+  }
+  const tc = st.touch, tcol = tc.light ? '255,255,255' : '22,22,21';
+  show(el.touch, tc.on);
+  if (tc.on > 0) {
+    const d = 40 * K; box(el.touch, tc.x - d / 2, tc.y - d / 2, d, d, `scale(${(1 - 0.18 * tc.press).toFixed(4)})`);
+    el.touch.style.background = `rgba(${tcol},${tc.light ? 0.55 : 0.18})`;
+  }
+  const rr = (24 + 46 * ease.outCubic(tc.ring)) * K, ra = tc.ring > 0 && tc.ring < 1 ? 0.55 * (1 - tc.ring) : 0;
+  show(el.ring, ra);
+  if (ra > 0) { box(el.ring, tc.x - rr, tc.y - rr, rr * 2, rr * 2); el.ring.style.border = `${3 * K}px solid rgba(${tcol},1)`; }
+  // caption layer: words built once per caption id; each word's color is a tween, the line never moves while read
+  const cp = st.cap;
+  show(el.cap, cp ? 1 : 0);
+  if (cp) {
+    if (capId !== cp.id) { capId = cp.id; el.capIn.innerHTML = cp.words.map((w) => `<span>${w}</span>`).join(' '); }
+    [...el.capIn.children].forEach((s, k) => { s.style.color = mix(COLOR.capDim.slice(1), COLOR.capLit.slice(1), cp.lit[k]); });
+    el.capIn.style.transform = `translateY(${((1 - cp.rise) * 105 - cp.fall * 105).toFixed(3)}%)`;
+  }
+  show(el.wmMask, st.end.mark > 0 ? 1 : 0);
+  el.wm.style.transform = `translateY(${((1 - st.end.mark) * 110).toFixed(3)}%)`;
+  show(el.url, st.end.url);
+  el.url.style.transform = `translate(${L.end.x}px, ${L.end.urlY + 14 * (1 - st.end.url)}px)`;
+}
+
+// ---------------------------------------------------------------- renderAt(t): draws exactly time t
+window.renderAt = (t) => {
+  const { duration } = window.MOTION;
+  t = clamp(t, 0, duration);
+  const b = t / SPB, sc = sceneAt(b), lb = sc.from + (b - sc.at), lt = beatT(lb);
+  const st = blank();
+  sc.def.draw(lb, sc.len, sc.S, st, t);
+  // caption: rises through its mask at `in` (already up when it opens the cut), leaves before the scene ends
+  if (sc.cap) {
+    const c = sc.cap, last = sc === TL.scenes[TL.scenes.length - 1];
+    const tin = beatT(c.in), tout = beatT(sc.len - TIME.capLead);
+    st.cap = { id: c.id, words: c.words,
+      rise: sc.at === 0 && c.in <= sc.from ? 1 : ease.outExpo(seg(lt, tin, tin + TIME.capIn)),
+      fall: last ? 0 : ease.inExpo(seg(lt, tout, tout + TIME.capOut)),
+      lit: c.beats.map((wb) => ease.outCubic(seg(lt, beatT(wb) - TIME.word, beatT(wb)))) };
+  }
+  // camera: a 3% push across the whole cut, plus hold pushes that ease out over the next scene's first 1.5 beats.
+  // It scales from the safe area's left edge, so left-aligned copy grows rightward and never crosses the safe line.
+  st.camExtra += sc.S.cam * (1 - ease.move(seg(lb - sc.from, 0, 1.5)));
+  const cam = (1 + CAM.push * (t / duration)) * (1 + st.camExtra);
+  el.camera.style.transform = `scale(${cam.toFixed(5)})`;
+  el.camera.style.transformOrigin = `${L.safe[0]}px ${(L.safe[1] + L.safe[3]) / 2}px`;
+  paint(st);
+  // render mode at a smaller --size (low-res passes): fit the canvas to the viewport
+  if (RENDER) { const k = window.innerWidth / L.w; el.stage.style.transformOrigin = '0 0'; el.stage.style.transform = Math.abs(k - 1) > 1e-3 ? `scale(${k})` : ''; }
+  if (!GIF) grainTile(Math.round(t * FPS));
+};
+
+// ---------------------------------------------------------------- SOUND: MOTION_SCORE for this cut, from the scenes' cues
+// `node lab/score.mjs index.html --query "cut=15"` synthesizes it (out/index/cut-15/score.wav); each cue time is its
+// scene's beat on this cut's grid.
+function scoreFor(tl) {
+  const cues = [], kick = [];
+  for (const s of tl.scenes) {
+    for (const [b, sound, extra] of s.def.cues(s.len, s.S)) {
+      if (b < s.from || b >= s.len) continue;
+      cues.push({ t: +beatT(s.at + b - s.from).toFixed(4), sound, ...(extra || {}) });
+    }
+    if (s.def.kick) { const stop = s.len - (s.def.calm ? s.def.calm(s.len, s.S) : 0); for (let b = Math.ceil(s.from); b < stop; b++) kick.push(s.at + b - s.from); }
+  }
+  return { bpm: BPM, key: 'D', bed: { kick, shaker: kick.map((b) => b + 0.5), pad: { chords: [['D3', 'A3', 'F#4'], ['B2', 'F#3', 'D4'], ['G2', 'D3', 'B3'], ['A2', 'E3', 'C#4']], level: -26 } }, cues };
+}
+window.MOTION_SCORE = scoreFor(TL);
+
+// ---------------------------------------------------------------- QA HELPERS (console and lab scripts)
+const stamp = (s) => { const ms = Math.round(s * 1000), p = (n, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+window.AD = {
+  cut: CUT, aspect: ASPECT, layout: L,
+  timeline: TL.scenes.map((s) => ({ id: s.id, beats: [s.at, s.at + s.beats], frames: [beatF(s.at), beatF(s.at + s.beats) - 1], from: s.from, entry: s.S })),
+  named: () => NAMED.map((n) => { const s = TL.scenes.find((x) => x.id === n.scene);
+    return s && n.b >= s.from && n.b < s.len ? { id: n.id, t: +beatT(cutBeat(n.scene, n.b)).toFixed(3), should: n.should } : null; }).filter(Boolean),
+  srt() {
+    return TL.scenes.filter((s) => s.cap).map((s, k) => `${k + 1}\n${stamp(beatT(s.at + Math.max(0, s.cap.in - s.from)))} --> ${stamp(beatT(s.at + s.beats) - TIME.capOut)}\n${COPY[s.cap.id]}\n`).join('\n');
+  },
+  // copy elements outside the safe area at the current frame: [{ what, overBy: { left, top, right, bottom } }]
+  // Measured on the ink: a Range rect is the font's content box (ascent plus descent), which at line-height 1.0
+  // sits about 14 px above a 96 px headline's glyphs; the canvas metrics trim that inset off the top and bottom lines.
+  // Tolerance 2 px (anti-aliasing).
+  extent() {
+    const sr = el.stage.getBoundingClientRect(), k = sr.width / L.w, [x0, y0, x1, y1] = L.safe, out = [];
+    const ctx = document.createElement('canvas').getContext('2d');
+    const nodes = [['caption', el.capIn], ['pill label', el.pillLabel], ['wordmark', el.wm], ['url', el.url], ...el.rows.flatMap((r, i) => [[`row ${i}`, r.lbl], [`tag ${i}`, r.tag]])];
+    for (const [what, n] of nodes) {
+      let seen = getComputedStyle(n).visibility !== 'hidden';
+      for (let a = n; a && a !== el.stage && seen; a = a.parentElement) seen = +getComputedStyle(a).opacity > 0;
+      if (!seen) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      const rects = [...rg.getClientRects()].filter((q) => q.width && q.height); if (!rects.length) continue;
+      const cs = getComputedStyle(n); ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const m = ctx.measureText(n.textContent || ''), H = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent;
+      const inTop = H > 0 ? Math.max(0, (m.fontBoundingBoxAscent - m.actualBoundingBoxAscent) / H) : 0;
+      const inBot = H > 0 ? Math.max(0, (m.fontBoundingBoxDescent - m.actualBoundingBoxDescent) / H) : 0;
+      const first = rects[0], last = rects[rects.length - 1];
+      const r = { left: Math.min(...rects.map((q) => q.left)), right: Math.max(...rects.map((q) => q.right)),
+        top: first.top + inTop * first.height, bottom: last.bottom - inBot * last.height };
+      const b = { left: x0 - (r.left - sr.left) / k, top: y0 - (r.top - sr.top) / k, right: (r.right - sr.left) / k - x1, bottom: (r.bottom - sr.top) / k - y1 };
+      if (Object.values(b).some((v) => v > 2)) out.push({ what, overBy: Object.fromEntries(Object.entries(b).filter(([, v]) => v > 2).map(([kk, v]) => [kk, Math.round(v)])) });
+    }
+    return out;
+  },
+  // The gate's beat map for this cut (ads.md section 4): scenes, sound events and caption holds, all with frames.
+  // From the lab: node lab/probe.mjs index.html --expr "AD.beatmap()" --query "cut=15"
+  beatmap() {
+    const lastS = TL.scenes[TL.scenes.length - 1];
+    return {
+      cut: CUT, aspect: ASPECT, bpm: BPM, fps: FPS, frames: beatF(TL.beats),
+      scenes: window.AD.timeline.map(({ id, beats, frames, from }) => ({ id, beats, frames, from })),
+      events: TL.scenes.flatMap((s) => s.def.cues(s.len, s.S).filter(([b]) => b >= s.from && b < s.len)
+        .map(([b, sound]) => ({ scene: s.id, beat: s.at + b - s.from, f: beatF(s.at + b - s.from), sound }))),
+      holds: TL.scenes.filter((s) => s.cap).map((s) => {
+        const a = s.at + Math.max(0, s.cap.in - s.from), z = s === lastS ? TL.beats : s.at + s.beats - TIME.capLead;
+        const secs = beatT(z - a), need = 0.3 * s.cap.words.length + 0.5;
+        return { id: s.cap.id, words: s.cap.words.length, from: beatF(a), to: beatF(z) - 1, secs: +secs.toFixed(3), need: +need.toFixed(2), ok: secs + 1e-9 >= need };
+      }),
+      named: window.AD.named(),
+    };
+  },
+};
+if (!RENDER) window.addEventListener('keydown', (e) => { if (e.key === 's' || e.key === 'S') el.safe.style.display = el.safe.style.display === 'block' ? 'none' : 'block'; });
+
+build();
+Promise.all(['700 92px Geist', '600 44px Geist', '500 40px Geist'].map((f) => document.fonts.load(f)))
+  .then(() => document.fonts.ready).then(() => { measure(); window.__ready = true; });
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

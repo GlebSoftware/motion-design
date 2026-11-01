@@ -1,0 +1,473 @@
+/*
+  Facets, the Home hero (MOTION_SCRIPT.md, HOME FACETS; qa/facets-proto/BRIEF.md 8).
+  One sticky pinned section of P = clamp(1290 px, 1.55 vh, 1340 px) on native scroll (the floor keeps a 311 px
+  trackpad swipe landing in the holds on a short laptop screen, two of them in MATH; phones clamp(1500 px,
+  2 vh, 1700 px): a casual flick runs about 750 px, so two to three of them reach the release, and the cap
+  keeps a tall phone's first two flicks resting in the LAW and SYSTEMS holds; Gleb, 2026-10-27, longer, the
+  MATH hold longest). Two sticky layers share the pinned
+  travel (the theater ground at z 0, the copy and captions at z 3), so the fixed particle canvas (z 2) sits
+  between them and above the exhibits (z 1, page.tsx): the release pours past the stage's bottom edge onto
+  the snow. The section creates no stacking context, so those z-indexes meet in the page's.
+  Tiers (data-tier, FacetsClient): pending (server HTML: the construction poster at the lock position),
+  live (the canvas, on every device with WebGL2), still (reduced motion, no WebGL2, a lost context: no pin,
+  a rendered still of the particle mark at the lock position, then the three sides as full-width theater
+  frames laid out like the live holds). Reduced motion reads the media query, so it lays out from the first
+  paint with no shift. Every height here is vh, which iOS Safari and Chrome Android hold at the large
+  viewport: a sliding URL bar never moves the stage, its travel or the canvas.
+*/
+
+.facets {
+  position: relative;
+  height: calc(100vh + clamp(1290px, 155vh, 1340px));
+}
+
+/* The still tier's frames (.plates, a sibling of the stage) take the same box, so a portrait tablet's frames
+   zoom with the live holds. */
+.facets,
+.plates {
+  /* The lock box (see Poster below): circumradius --fx-r about (--fx-cx, --fx-cy). Desktop: R 23.325 vh at
+     (68 vw, 50 vh) wherever the sculpture fits right of the copy column. A narrower screen (portrait
+     tablets, a portrait window) zooms the whole sculpture down and centers it on the free width, so every
+     form keeps right of --fx-l: the copy column's right edge (HeroCopy: max 1440 px centered, 80 px
+     gutters, 12 columns with 24 px gaps, the copy in 1 to 5) plus a margin. At 4:3 and wider the margin is
+     -40 px, the reach the approved landscape composition already has (at 1024 x 768 the map's west coast
+     sits 34 px inside the column, beside the lead's ragged line ends), so no landscape screen changes; it
+     eases to +32 px (clear of the column) by a square screen and holds there in portrait, where the column
+     is narrow and its lines end near its edge. The forms' widest extents at zoom 1 (all four holds, 32,768
+     points, from the engine's own camera): 0.3962 vh left of the lens center (the map) to 0.4167 vh right
+     (the value surface), 0.8129 vh in all, which is 3.4851 R. src/lib/mark.ts lockFrame mirrors this. */
+  --fx-l: calc(max(0px, (100vw - 1440px) / 2) + 176px + (min(100vw, 1440px) - 424px) * 0.416667 + clamp(-40px, 0.32 * (100vh - 75vw) - 40px, 32px));
+  --fx-r: min(23.325vh, calc((100vw - var(--fx-l)) * 0.286936));
+  --fx-cx: clamp(calc(var(--fx-l) + var(--fx-r) * 1.698607), 68vw, calc(100vw - var(--fx-r) * 1.786495));
+  --fx-cy: 50vh;
+}
+
+.bg,
+.fg {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* The ground is theater from the first frame (the one gradient the brief permits); the seam is the stage's
+   straight bottom edge with a 1 px glow line at 45 percent. */
+.bg {
+  z-index: 0;
+  background: radial-gradient(60vmax 60vmax at 68% 52%, #10243e, #0b1b2e);
+  border-bottom: 1px solid rgba(46, 134, 193, 0.45);
+}
+
+.fg {
+  z-index: 3;
+  margin-top: -100vh;
+  pointer-events: none;
+  color: var(--ink);
+}
+
+.fg a,
+.fg button {
+  pointer-events: auto;
+}
+
+.gl {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 2;
+  display: block;
+  pointer-events: none;
+  /* shown on the first particle frame (engine.ts) */
+  visibility: hidden;
+}
+
+/* ---------- Poster: the construction drawing at the lock position (first paint only) ----------
+   The hexagon's circumradius projects to R / (r_lock tan 15 deg) of half the viewport height: 23.33 vh on
+   desktop at zoom 1 (r_lock 16, the lock point at 68 percent of the width). The box is the lock box above
+   (phones: the phone block below); engine.ts reads it and zooms the projection onto it, the loader lands
+   its mark on it, and the still tier's mark (.still) takes it too, so all of them share its pixels. The
+   viewBox square is R / 0.44. */
+.poster,
+.still {
+  position: absolute;
+  left: calc(var(--fx-cx) - var(--fx-r) * 1.13636);
+  top: calc(var(--fx-cy) - var(--fx-r) * 1.13636);
+  width: calc(var(--fx-r) * 2.27273);
+  height: calc(var(--fx-r) * 2.27273);
+  overflow: visible;
+}
+
+.still {
+  display: none;
+}
+
+.still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The stills are flattened on the ground's outer navy (qa/facets/plates.mjs): lighten lets the ground's glow
+   through the navy, so only the points show, as on the live canvas. */
+.still img,
+.frame img {
+  mix-blend-mode: lighten;
+}
+
+.construction {
+  fill: none;
+  stroke: #e8eef4;
+  stroke-opacity: 0.22;
+  stroke-width: 1;
+}
+
+.mark {
+  display: none;
+  fill: none;
+  stroke: #e8eef4;
+  stroke-width: 4;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 1.5;
+  stroke-linecap: butt;
+}
+
+/* With the loader the curtain opens onto the complete mark at the lock position (the particles then start
+   at the locked frame, 1.45 s). */
+:global(html[data-loader="run"]) .construction,
+:global(html[data-loader="done"]) .construction {
+  display: none;
+}
+:global(html[data-loader="run"]) .mark,
+:global(html[data-loader="done"]) .mark {
+  display: inline;
+}
+
+/* ---------- Captions: one slot, its facet's label and line behind line masks (engine.ts) ---------- */
+/* 440 px wide, narrower where half the width is less (a portrait tablet), so a line never runs off screen */
+.captions {
+  position: absolute;
+  left: 50%;
+  top: 84%;
+  width: min(440px, calc(50vw - 24px));
+}
+
+.caption {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  visibility: hidden;
+}
+
+.mask {
+  overflow: hidden;
+}
+
+.mask > * {
+  transform: translateY(105%);
+  will-change: transform;
+}
+
+.capLabel {
+  margin: 0 0 8px;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  white-space: pre;
+}
+
+.capLine {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--muted);
+}
+
+/* MATH figure tags, projected each frame from their world anchors (at most 7 transforms a frame) */
+.tags {
+  position: absolute;
+  inset: 0;
+}
+
+/* The halo knocks the particles out behind the glyphs, as a plotted label does: the EXERCISE BOUNDARY tag sits
+   on the mesh (and ANNOUNCEMENT reaches the surface at 1024 px), so no line runs through a letter. Its ink is the
+   ground under the surface (the theater gradient measures rgb 13, 32, 55 there) in either site theme; the tags
+   are their own layers, so it costs nothing a frame. */
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-shadow: 0 0 2px #0d2037, 0 0 3px #0d2037, 0 0 6px #0d2037, 0 0 10px #0d2037;
+  white-space: nowrap;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* ---------- Phone: the copy on top, the mark below it, the caption at the bottom ----------
+   The lock box: circumradius 15.55 vh at 68 vh (r_lock 24) where the screen is tall enough (390 x 844 and
+   up). On a shorter screen the copy leaves less room, so the box becomes the largest that fits between
+   --fx-top (the CTA row's bottom plus 20 px) and --fx-bottom (the caption slot's top less 12 px), both
+   measured on the client (lockbox.ts; the fallbacks are 412 px buttons, 454 px under 360 px, and the slot
+   for a three line caption), with an 8 vh floor that never runs the mark off the bottom of the screen. The
+   box keeps room for the A's apex: its two 0.09 R strokes meet at 60 degrees and spike about 0.1 R past the
+   hexagon's top vertex, so the box is 2.1 R tall with the vertex 1.1 R above its center, and the drawn apex
+   sits 20 px under the buttons at every R. Where even the floor does not fit, the mark keeps clear of the
+   buttons: the caption slot is empty at the lock. engine.ts reads this box and zooms the projection onto it
+   for the mark; LAW, SYSTEMS and MATH take their own fit once the copy has left (engine.ts, PHONE LENS).
+   The caption slot is anchored by its bottom, 16 px above the small viewport's bottom edge: iOS and Chrome
+   hold vh at the large viewport, so the bottom of a 100 vh stage sits under the toolbar whenever it shows,
+   and a slot placed down the stage ran off the screen there and on short phones. svh is static, so a
+   sliding toolbar still never moves the stage. Its captions stack in one grid cell, bottom aligned, so the
+   slot's top is the tallest caption's (lockbox.ts reads it). */
+@media (max-width: 767px) {
+  .facets {
+    /* the phone's pinned travel (see the top of this file; reduced motion and the still tier stay 100 vh) */
+    height: calc(100vh + clamp(1500px, 200vh, 1700px));
+    --fx-top0: 432px;
+    --fx-bottom0: calc(100vh - 112px);
+    --fx-bottom0: calc(100svh - 112px);
+    --fx-r: max(16px, min(max(8vh, min(15.55vh, calc((var(--fx-bottom, var(--fx-bottom0)) - var(--fx-top, var(--fx-top0))) / 2.1))), calc((100vh - 12px - var(--fx-top, var(--fx-top0))) / 2.1)));
+    --fx-cx: 50vw;
+    --fx-cy: max(calc(var(--fx-top, var(--fx-top0)) + var(--fx-r) * 1.1), min(68vh, calc(var(--fx-bottom, var(--fx-bottom0)) - var(--fx-r))));
+  }
+  .captions {
+    display: grid;
+    left: 20px;
+    right: 20px;
+    width: auto;
+    top: auto;
+    bottom: 16px;
+    bottom: calc(100vh - 100svh + 16px);
+  }
+  .caption {
+    position: relative;
+    grid-area: 1 / 1;
+    align-self: end;
+  }
+  .capLine {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+/* Under 360 px the CTA row ends lower (the lead wraps once more): the first paint's box starts below it. */
+@media (max-width: 359px) {
+  .facets {
+    --fx-top0: 474px;
+  }
+}
+/* The still tier's mark has no caption under it: its box reaches the 86 percent line (lockbox.ts). */
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .facets {
+    --fx-bottom0: calc(86vh - 12px);
+  }
+}
+/* Phones in landscape: the copy keeps the left 55 percent (hero.module.css) and the mark locks to its right,
+   centered on the screen's height (src/lib/mark.ts lockBox mirrors this). */
+@media (max-width: 767px) and (max-height: 500px) and (orientation: landscape) {
+  .facets {
+    --fx-cx: 78vw;
+    --fx-cy: 50vh;
+    --fx-r: min(30vh, 11vw);
+  }
+}
+
+/* ---------- Still tier: no pin, no canvas; the particle mark as a rendered still, then three frames ----------
+   Reduced motion, no WebGL2, or a lost context (Gleb, 2026-10-27: it must look designed). The hero keeps
+   its copy and shows a still of the particle mark rendered by the engine at the lock (qa/facets/plates.mjs),
+   in the lock box, fading in. Below it the three sides stand as calm full-width theater frames that read
+   like the live holds: each still rendered by the engine at its hold (u 0.28, 0.58, 0.91, no lens shift,
+   transparent), placed where the live composition puts the form, with its caption in the live caption
+   slot. The stage's straight edge and its glow line close the last frame. Only opacity moves (reduced
+   motion allows it): the mark on load, each frame as it scrolls in where scroll timelines exist. */
+.plates {
+  display: none;
+  position: relative;
+  background: #0b1b2e;
+  border-bottom: 1px solid rgba(46, 134, 193, 0.45);
+}
+
+.facets[data-tier="still"] {
+  height: 100vh;
+}
+.facets[data-tier="still"] .gl,
+.facets[data-tier="still"] .captions,
+.facets[data-tier="still"] .tags,
+.facets[data-tier="still"] .poster {
+  display: none;
+}
+.facets[data-tier="still"] .still {
+  display: block;
+}
+.facets[data-tier="still"] .bg {
+  border-bottom: 0;
+}
+.facets[data-tier="still"] + .plates {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .facets {
+    height: 100vh;
+  }
+  .gl,
+  .captions,
+  .tags,
+  .poster {
+    display: none;
+  }
+  .still {
+    display: block;
+  }
+  .bg {
+    border-bottom: 0;
+  }
+  .plates {
+    display: block;
+  }
+}
+
+/* The fade sits on the image itself: an opacity animation on its wrapper would isolate the blend. */
+.still img {
+  animation: fxIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
+}
+
+/* One frame per side, a held stage: the ground's glow sits behind the form (68 percent across on desktop). */
+.frame {
+  position: relative;
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: radial-gradient(60vmax 60vmax at 68% 50%, #10243e, #0b1b2e);
+}
+
+/* The desktop stills are 1536 x 864 frames with the form at their center, drawn from the lock box as the live
+   lens draws the forms: 4.28725 R tall (the frame's height at R 23.325 vh), centered on the frame's middle
+   and on --fx-cx. On a landscape screen that is the viewport's height at (68 vw, 50 vh); a portrait tablet's
+   smaller box zooms the frame down and onto the free width, as its live holds are. */
+.frame img {
+  position: absolute;
+  top: calc(50% - var(--fx-r) * 2.143625);
+  left: calc(var(--fx-cx) - var(--fx-r) * 3.81089);
+  width: calc(var(--fx-r) * 7.62178);
+  max-width: none;
+  height: calc(var(--fx-r) * 4.28725);
+}
+
+/* The caption in the live slot: 50 percent across, 84 percent down, 440 px wide (narrower on a portrait tablet). */
+.frameCap {
+  position: absolute;
+  left: 50%;
+  top: 84%;
+  width: min(440px, calc(50vw - 24px));
+  margin: 0;
+}
+
+.frameCap .capLabel {
+  white-space: pre;
+}
+
+/* Each frame's form and caption fade in together on the frame's own view timeline, from a tenth of the frame
+   in view to nine tenths. */
+@supports (animation-timeline: view()) {
+  .frame {
+    view-timeline: --fx-frame block;
+  }
+  .frame img,
+  .frameCap {
+    animation: fxIn linear both;
+    animation-timeline: --fx-frame;
+    animation-range: entry 10% entry 90%;
+  }
+}
+
+@keyframes fxIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Phones: each frame is the live phone composition below the copy (from 38 vh down): the form centered at
+   30 vh of the frame (68 vh live), its caption at 48 vh (86 vh live) inside 20 px gutters. The phone stills
+   are 600 x 844 frames with the form at their center. */
+@media (max-width: 767px) {
+  .frame {
+    height: 62vh;
+    background: radial-gradient(60vmax 60vmax at 50% 48%, #10243e, #0b1b2e);
+  }
+  .frame img {
+    top: -20vh;
+    left: calc(50vw - 35.545vh);
+    width: 71.09vh;
+    height: 100vh;
+  }
+  .frameCap {
+    left: 20px;
+    right: 20px;
+    width: auto;
+    top: 48vh;
+  }
+  .frameCap .capLine {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+
+/* ---------- Short landscape on the desktop tier: a phone turned sideways (844 x 390, 812 x 375, 896 x 414,
+   932 x 430) or a short window ----------
+   The copy takes six columns from the top there (hero.module.css), so the lock box starts right of the copy's
+   real right edge: the CTA row (80 + 370 px) or the column's lines (six columns, the lead at most 30em),
+   whichever ends later, plus 28 px, which keeps the SPOT 50 tag 12 px clear of the copy. The box is also the
+   largest whose forms fit the band from the bar plus 24 px (96 px) to the caption slot less 14 px: the forms
+   span 2.4073 R, from 1.0624 R above the lens center to 1.3449 R below it (all four holds, from the engine's
+   own camera), and sit centered in that band. The caption slot is anchored by its bottom as on phones, 16 px
+   above the small viewport's bottom edge, with 14 px lines (three lines make an 84 px slot), and starts at the
+   lock box's left edge where that is right of the middle. The still tier's frames take the same box and slot.
+   src/lib/mark.ts lockBox mirrors this. */
+@media (min-width: 768px) and (max-height: 560px) and (orientation: landscape) {
+  .facets,
+  .plates {
+    --fx-l: calc(max(0px, (100vw - 1440px) / 2) + max(450px, min(200px + (min(100vw, 1440px) - 424px) * 0.5, 500px)) + 28px);
+    --fx-r: min(23.325vh, calc((100vw - var(--fx-l)) * 0.286936), max(32px, calc((100svh - 210px) / 2.4073)));
+    --fx-cy: calc(50svh - 9px - var(--fx-r) * 0.14125);
+  }
+  .captions {
+    display: grid;
+    left: max(50%, var(--fx-l));
+    width: min(440px, calc(100% - max(50%, var(--fx-l)) - 24px));
+    top: auto;
+    bottom: calc(100vh - 100svh + 16px);
+  }
+  .caption {
+    position: relative;
+    grid-area: 1 / 1;
+    align-self: end;
+  }
+  .capLine {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .frame img {
+    top: calc(var(--fx-cy) - var(--fx-r) * 2.143625);
+  }
+  .frameCap {
+    left: max(50%, var(--fx-l));
+    width: min(440px, calc(100% - max(50%, var(--fx-l)) - 24px));
+    top: auto;
+    bottom: calc(100vh - 100svh + 16px);
+  }
+}

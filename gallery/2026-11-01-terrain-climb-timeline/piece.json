@@ -1,0 +1,52 @@
+{
+  "title": "Terrain climb timeline",
+  "slug": "terrain-climb-timeline",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "seek",
+  "tags": [
+    "alikhver",
+    "timeline",
+    "story",
+    "scroll-scrub",
+    "contours",
+    "terrain",
+    "svg",
+    "journey",
+    "gsap",
+    "motion-react"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "src"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": null,
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "short-animation",
+    "scope": "section",
+    "modules": [
+      "scroll-scene"
+    ],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 7.5,
+  "loop": false,
+  "notes": "A story told as a climb up one contour mountain: the relief rises from a flat survey map, then a path climbs labeled nodes to the summit as the reader scrolls, each node popping with a ring pulse and a stake to its label; pure geometry, so the same piece is a 10 s journey beat for a film.",
+  "scan": {
+    "at": "2026-11-01T19:55:53.852Z",
+    "hits": 0
+  }
+}

@@ -1,0 +1,397 @@
+/*
+  Loader "Survey". CSS owns the whole survey from the first painted frame, before any JavaScript
+  arrives: the horizon, the 9 contour plates drawing and lifting into a terraced model, the camera
+  tilting and orbiting over it, the labels, and the typing. run.ts only adds the exit (collapse, ink,
+  hold, curtain) on the same clock: the contours converge on the mark (src/lib/mark.ts), which lands on
+  the page's [data-mark-slot] when one is in place.
+  The survey runs 0 to 0.64 s and the overlay is gone by 1.4 s in every case.
+  Curves mirror src/lib/motion.ts EASE: expo 0.16,1,0.3,1 (type, lines); quint 0.22,1,0.36,1
+  (plates rising); quart 0.76,0,0.24,1 (draws, camera, curtains).
+  Tokens it reads (the .theater zone): --bg --ink --muted --primary --primary-strong, and --font-jetbrains
+  (next/font) for the readouts.
+*/
+.root {
+  position: fixed;
+  inset: 0;
+  /* Above the site chrome and page transitions, below a custom cursor. */
+  z-index: 900;
+  overflow: hidden;
+  container-type: size;
+  isolation: isolate;
+  touch-action: none;
+}
+/* The gate script sets data-go at the first paint, so t = 0 is the first frame the visitor saw.
+   The root's animation is the CSS clock and the hard cap: whatever the main thread does, the overlay is gone at 1.4 s. */
+.root[data-go] {
+  animation: gone 1ms 1.4s forwards;
+}
+:global(html[data-loader="off"]) .root,
+:global(html[data-loader="done"]) .root {
+  display: none;
+}
+.root[data-open] {
+  pointer-events: none;
+}
+
+/* Backdrop: hides the antialiased seam between the panes until they part. */
+.bd {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+.root[data-open] .bd {
+  display: none;
+}
+
+/* u: the loader unit. 1 vmin; 1.18 vmin on portrait screens, where the width is the short side. */
+.pane,
+.stage {
+  position: absolute;
+  inset: 0;
+  --us: 1;
+  --u: calc(var(--us) * 1cqmin);
+  will-change: transform;
+}
+@container (max-aspect-ratio: 3/4) {
+  .pane,
+  .stage {
+    --us: 1.18;
+  }
+}
+.pane {
+  background: var(--bg);
+}
+/* The panes part along the horizon (its bottom edge is the seam). */
+.up {
+  clip-path: inset(0 0 50% 0);
+}
+.dn {
+  clip-path: inset(50% 0 0 0);
+}
+.stage {
+  pointer-events: none;
+}
+
+/* The mark's square (viewBox 100, R 44) as a share of the viewport height at the center slot: 53.01
+   percent, 35.34 under 768 px wide. run.ts overrides --mk with the page slot's size when one is in place. */
+.stage {
+  --mk: calc(var(--mkd, 53.01) * 1cqh);
+}
+@container (width < 768px) {
+  .stage {
+    --mk: calc(var(--mkp, 35.34) * 1cqh);
+  }
+}
+/* The exit glides the model from the viewport center to the mark's slot (run.ts). */
+.glide {
+  position: absolute;
+  inset: 0;
+}
+/* The survey camera. The pop scales about the model's center, where the mark lands. */
+.cam {
+  position: absolute;
+  inset: 0;
+  perspective: calc(var(--persp) * var(--u));
+  transform-origin: 50% 50%;
+}
+.tilt,
+.orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  transform-origin: 0 0;
+}
+.orbit {
+  left: 0;
+  top: 0;
+}
+.tilt {
+  transform: rotateY(0deg) rotateX(var(--tilt0));
+}
+.orbit {
+  transform: rotateZ(var(--orbit0));
+}
+/* 0.04 to 0.66 s: the survey plane tips from 16 to 58 degrees, so the map becomes a model. */
+.root[data-go] .tilt {
+  animation: tilt 0.62s cubic-bezier(0.76, 0, 0.24, 1) 0.04s both;
+}
+/* The camera orbits 32 degrees across the whole load (linear: rotation), never a full turn. */
+.root[data-go] .orbit {
+  animation: orbit 1.4s linear both;
+}
+
+/* One plate (and one riser) per contour, in a box that holds the ring and the mark's hexagon it becomes. */
+.layer {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  overflow: visible;
+  transform: translateZ(0);
+}
+/* Each plate rises to its elevation 0.05 s after its contour starts drawing; the last lands at 0.64 s. */
+.root[data-go] .layer {
+  animation: lift 0.32s cubic-bezier(0.22, 1, 0.36, 1) calc(0.08s + var(--i) * 30ms) both;
+}
+
+/* --ldr-px is 100 / vmin in px (set before paint by the gate script): --sw px edges at any viewport. */
+.plate {
+  fill: color-mix(in oklab, var(--primary) calc(var(--f) * 1%), var(--bg));
+  fill-opacity: 0;
+  stroke: color-mix(in oklab, var(--primary-strong) calc((var(--e) - 0.6) * 250%), var(--primary));
+  stroke-opacity: var(--e);
+  stroke-width: calc(var(--ldr-px, 0.111) * var(--sw) / var(--us));
+  stroke-linejoin: round;
+  stroke-dasharray: var(--L);
+  stroke-dashoffset: var(--L);
+}
+/* 0.03 to 0.63 s: 9 contours draw innermost first, 30 ms apart; each plate fills as its ring closes. */
+.root[data-go] .plate {
+  animation:
+    draw 0.36s cubic-bezier(0.76, 0, 0.24, 1) calc(0.03s + var(--i) * 30ms) forwards,
+    solid 0.18s cubic-bezier(0.16, 1, 0.3, 1) calc(0.23s + var(--i) * 30ms) forwards;
+}
+/* The survey head: a 4 px point rides each contour's draw front, then goes out as the ring closes. */
+.head {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: calc(var(--ldr-px, 0.111) * 4 / var(--us));
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 var(--L);
+  opacity: 0;
+}
+.root[data-go] .head {
+  animation:
+    head 0.36s cubic-bezier(0.76, 0, 0.24, 1) calc(0.03s + var(--i) * 30ms) forwards,
+    out 0.06s linear calc(0.33s + var(--i) * 30ms) forwards;
+}
+.riser {
+  fill: color-mix(in oklab, var(--primary) calc(var(--f) * 0.45%), var(--bg));
+  fill-opacity: 0;
+}
+.root[data-go] .riser {
+  animation: solid 0.18s cubic-bezier(0.16, 1, 0.3, 1) calc(0.23s + var(--i) * 30ms) forwards;
+}
+/* The mark, flat on the model's center. Its strokes ink at the exit (dash 1.01 of pathLength 1, so a
+   drawn stroke is one dash and keeps its miter joins); the construction takes the horizon's tone. */
+.mk {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--mk);
+  height: var(--mk);
+  margin: calc(var(--mk) / -2) 0 0 calc(var(--mk) / -2);
+  overflow: visible;
+}
+.con {
+  fill: none;
+  stroke: color-mix(in oklab, var(--primary) 45%, var(--bg));
+  stroke-width: 0.35;
+  opacity: 0;
+}
+.ink path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 1.5;
+  stroke-linecap: butt;
+  stroke-dasharray: 1.01 2;
+  stroke-dashoffset: 1.01;
+}
+
+/* Horizon: 1 px line, drawn from center to 64 vw in 0.2 s. Its bottom edge is the seam. */
+.hz {
+  position: absolute;
+  left: 18%;
+  width: 64%;
+  top: calc(50% - 1px);
+  height: 1px;
+  background: color-mix(in oklab, var(--primary) 45%, var(--bg));
+  transform: scaleX(0);
+}
+.root[data-go] .hz {
+  animation: hz 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Readouts: mono 12/18 uppercase. */
+.lbl {
+  position: absolute;
+  bottom: 48px;
+  margin: 0;
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.l {
+  left: 80px;
+}
+.r {
+  right: 80px;
+  text-align: right;
+}
+.ln {
+  display: block;
+  overflow: hidden;
+}
+.in {
+  display: block;
+  transform: translateY(100%);
+}
+.root[data-go] .in {
+  animation: rise 0.3s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+.root[data-go] .ln + .ln .in {
+  animation-delay: 0.14s;
+}
+
+/* Coordinates type in two characters per frame from 0.20 s (one per frame read as everything at once). */
+.ch {
+  opacity: 0;
+}
+.root[data-go] .ch {
+  animation: type 1ms steps(1, end) calc(0.2s + var(--i) * 8.333ms) forwards;
+}
+
+/* Deadline curtain at 1.1 s, armed until the client curtain starts (data-open). It runs on the
+   compositor, so it opens on time without JavaScript or while the main thread is blocked. The model
+   rides with the lower pane. */
+.root[data-go]:not([data-open]) .bd {
+  animation: gone 1ms 1.1s forwards;
+}
+.root[data-go]:not([data-open]) .up {
+  animation: up 0.3s cubic-bezier(0.76, 0, 0.24, 1) 1.1s forwards;
+}
+.root[data-go]:not([data-open]) .dn,
+.root[data-go]:not([data-open]) .stage {
+  animation: dn 0.3s cubic-bezier(0.76, 0, 0.24, 1) 1.1s forwards;
+}
+/* Late start (the gate script: the first paint was reported more than 0.25 s after it happened, so the
+   visitor has already watched the overlay that long): no survey, the 0.3 s curtain opens at once and
+   the overlay is gone at 0.3 s. These follow the rules above, which they override. */
+.root[data-late] {
+  animation: gone 1ms 0.3s forwards;
+}
+.root[data-late]:not([data-open]) .bd {
+  animation: gone 1ms 0s forwards;
+}
+.root[data-late]:not([data-open]) .up {
+  animation: up 0.3s cubic-bezier(0.76, 0, 0.24, 1) 0s forwards;
+}
+.root[data-late]:not([data-open]) .dn,
+.root[data-late]:not([data-open]) .stage {
+  animation: dn 0.3s cubic-bezier(0.76, 0, 0.24, 1) 0s forwards;
+}
+
+@media (max-width: 767px) {
+  .lbl {
+    bottom: 24px;
+  }
+  .l {
+    left: 20px;
+  }
+  .r {
+    right: 20px;
+  }
+  .c0,
+  .c2 {
+    display: block;
+  }
+  .c1 {
+    display: none;
+  }
+}
+/* Side by side the two readouts need about 407 px at 12 px: below 420 px they set tighter (11 px, 0.06 em;
+   under 360 px, 10 px, 0.04 em), so they keep at least 18 px apart on their line. Both stay on the bottom
+   line: they ride the lower pane, which shows only the screen's lower half. */
+@media (max-width: 419px) {
+  .lbl {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+}
+@media (max-width: 359px) {
+  .lbl {
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+}
+
+@keyframes hz {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes tilt {
+  to {
+    transform: rotateY(0deg) rotateX(var(--tilt));
+  }
+}
+@keyframes orbit {
+  to {
+    transform: rotateZ(var(--orbit1));
+  }
+}
+@keyframes lift {
+  to {
+    transform: translateZ(calc(var(--z) * var(--u)));
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes head {
+  from {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: calc(var(--L) * -1);
+    opacity: 1;
+  }
+}
+@keyframes out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes solid {
+  to {
+    fill-opacity: 1;
+  }
+}
+@keyframes rise {
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes type {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes up {
+  to {
+    transform: translateY(-100%);
+  }
+}
+@keyframes dn {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes gone {
+  to {
+    visibility: hidden;
+  }
+}

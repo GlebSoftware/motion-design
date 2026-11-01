@@ -1,0 +1,11 @@
+{
+  "title": "Halftone Planet (Canvas)",
+  "slug": "halftone-canvas",
+  "order": 3,
+  "engine": "canvas",
+  "kind": "video",
+  "width": 1080, "height": 1080, "fps": 30, "duration": 6, "loop": true,
+  "description": "A halftone sphere with an orbiting light, a tilted accent ring passing in front and behind, and ripples leaving it. Pure Canvas 2D, phase-driven, whole cycles per loop.",
+  "teaches": ["Canvas 2D renderAt", "phase = t / duration", "whole-cycle periodic motion", "halftone shading", "fake 3D depth sorting"],
+  "tags": ["generative", "loop", "halftone", "abstract"]
+}

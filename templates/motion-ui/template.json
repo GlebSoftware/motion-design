@@ -1,0 +1,10 @@
+{
+  "title": "Interface Motion (Motion, vanilla)",
+  "slug": "motion-ui",
+  "order": 6,
+  "engine": "motion",
+  "kind": "ui",
+  "description": "Live website patterns with Motion and no framework: masked headline reveal, press/hover springs, magnetic button, scroll progress, parallax, in-view stagger, count-up, toast. Reduced-motion aware.",
+  "teaches": ["press() / hover()", "scroll(animate()) scrubbing", "inView() reveals", "springs for touch, tweens for arrivals", "prefers-reduced-motion"],
+  "tags": ["ui", "website", "interaction", "scroll", "motion"]
+}

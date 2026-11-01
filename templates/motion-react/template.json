@@ -1,0 +1,11 @@
+{
+  "title": "React Components (motion/react)",
+  "slug": "motion-react",
+  "order": 7,
+  "engine": "motion-react",
+  "kind": "react",
+  "entry": "demo/index.html",
+  "description": "Drop-in React components with a tokens file: in-view Reveal, MagneticButton, ScrollProgress, CountUp, shared-element ExpandCards, PageTransition, Toasts. Bundled demo tested in Chrome.",
+  "teaches": ["variants + delayChildren: stagger()", "layoutId shared elements", "AnimatePresence modes", "useScroll/useSpring/useTransform", "MotionConfig reducedMotion"],
+  "tags": ["react", "nextjs", "ui", "components", "motion"]
+}

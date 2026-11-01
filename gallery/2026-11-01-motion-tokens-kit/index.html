@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion tokens kit</title>
+<!--
+  BRIEF (prompt.md is the full director prompt; this is the one-screen version)
+  GOAL:   a specimen of the site motion kit: every EASE plotted and run, every SPRING plotted with its
+          CSS linear() samples, the DUR and REVEAL tokens run in real time, and the three contour
+          generators drawn, so a builder sees each token before reusing it.
+  OUTPUT: one self-contained HTML file, plain SVG + DOM, no libraries. 1920x1080, 60 fps, 8 s loop (480 f).
+  LOOK:   the source site's light zone: ground F7F9FB, ink 16283B, muted 46607A, line D8E0E8, one accent
+          0F766E only on the moving markers, the DUR fills and the flood. Geist 600 for names, Geist Mono for values (the site's
+          display face has no license file, so Geist stands in).
+  MOTION: the kit's own tokens, nothing else. Two pushes per loop (out at 0.4 s, back at 4.0 s). Eases
+          sweep x over 1.6 s; springs run in real time; DUR bars fill in real time and drain at 0.55x;
+          REVEAL rises 16 px, 60 ms apart; rings converge with EASE.quart over 0.6 s, 35 ms apart.
+  PROOF:  each EASE and SPRING drives two markers: a JS one from easeAt / springAt (renderAt) and a CSS
+          one (WAAPI with cubic-bezier() or springLinear()'s linear()), seeked by the player. They move in step.
+  BANNED: glow, gradients, bounce on text, dark-space ground, anything not from the kit.
+  QA:     audit (determinism, seam, errors), sheet --count 12.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&family=Geist+Mono:wght@400;500&display=block" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F7F9FB; --ink: #16283B; --muted: #46607A; --line: #D8E0E8; --accent: #0F766E;
+    --ui: 'Geist', ui-sans-serif, system-ui, sans-serif;
+    --mono: 'Geist Mono', ui-monospace, Consolas, monospace;
+  }
+  html, body { margin: 0; height: 100%; background: #E4E9EE; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--ui); }
+  #art { position: absolute; left: 0; top: 0; }
+  #art text { fill: var(--ink); font-family: var(--ui); }
+  #art .title { font-size: 36px; font-weight: 600; letter-spacing: -0.01em; }
+  #art .head { font-size: 15px; font-weight: 600; letter-spacing: 0.08em; }
+  #art .name { font-size: 17px; font-weight: 600; }
+  #art .spec, #art .mono { font-family: var(--mono); font-size: 12.5px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #art .mono13 { font-family: var(--mono); font-size: 13px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #art .clock { font-family: var(--mono); font-size: 16px; font-weight: 500; fill: var(--ink); font-variant-numeric: tabular-nums; }
+  .twin { position: absolute; width: 8px; height: 8px; border: 2px solid var(--accent); background: var(--bg); will-change: transform; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="art" width="1920" height="1080" viewBox="0 0 1920 1080"></svg>
+</div>
+
+<script>
+window.MOTION = { width: 1920, height: 1080, fps: 60, duration: 8, loop: true, poster: 1.5 };
+window.__ready = false;
+
+// ============================================================================ KIT
+// A plain-JS port of the files saved next to this demo (src/lib/motion.ts, springCss.ts, contours.ts,
+// contour.ts, loader/geometry.ts). Values and math are verbatim; only the TypeScript types are gone.
+
+// ---- src/lib/motion.ts
+const EASE = {
+  enter: [0.2, 0.8, 0.2, 1],      // brief 8.3 enter curve: default for UI entrances
+  exit: [0.4, 0, 1, 1],           // brief 8.3 exit curve
+  expo: [0.16, 1, 0.3, 1],        // text and logo reveals, hero type
+  quint: [0.22, 1, 0.36, 1],      // premium entrances (cards, panels)
+  quart: [0.76, 0, 0.24, 1],      // camera moves, curtains, wipes
+  inExpo: [0.7, 0, 0.84, 0],      // fast exits
+  back: [0.34, 1.56, 0.64, 1],    // one pop with overshoot
+};
+const bezier = (e) => `cubic-bezier(${e[0]}, ${e[1]}, ${e[2]}, ${e[3]})`;
+const GSAP_EASE = { enter: 'power3.out', exit: 'power2.in', expo: 'expo.out', quint: 'power4.out', quart: 'power4.inOut', inExpo: 'expo.in', back: 'back.out(1.7)' };
+const DUR = { micro: 0.15, feedback: 0.15, move: 0.4, reveal: 0.5, hero: 0.75, heroType: 0.9, exit: 0.24, curtain: 0.75, pageOut: 0.15, letterWipe: 0.4, reducedCrossfade: 0.1 };
+const STAGGER = { frame: 1 / 60, letter: 0.03, word: 0.09, line: 0.09, item: 0.06, maxChildren: 6 };
+const SPRING = {
+  premium: { zeta: 0.8, hz: 2 },
+  ui: { zeta: 0.85, hz: 3 },
+  card: { zeta: 0.7, hz: 2.4 },
+  playful: { zeta: 0.55, hz: 2.2 },
+  cursor: { zeta: 0.9, hz: 6 },
+  settle: { zeta: 0.8, hz: 1.2 },
+};
+const REVEAL = { rise: 16, amount: 0.2, once: true };
+function motionSpring(name) {
+  const { zeta, hz } = SPRING[name];
+  const w = 2 * Math.PI * hz;
+  return { type: 'spring', stiffness: w * w, damping: 2 * zeta * w, mass: 1 };
+}
+function springAt(t, zeta = 0.8, hz = 2) {
+  if (t <= 0) return 0;
+  const w = 2 * Math.PI * hz;
+  if (zeta >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+}
+function easeAt(e, x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const [x1, y1, x2, y2] = e;
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  let t = x;
+  for (let i = 0; i < 8; i++) {
+    const fx = ((ax * t + bx) * t + cx) * t - x;
+    const dx = (3 * ax * t + 2 * bx) * t + cx;
+    if (Math.abs(fx) < 1e-6 || dx === 0) break;
+    t -= fx / dx;
+  }
+  return ((ay * t + by) * t + cy) * t;
+}
+const progress = (v, a, b) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- src/components/home/hero/springCss.ts
+function springSettle(name) {
+  const { zeta, hz } = SPRING[name];
+  return Math.log(1000) / (zeta * 2 * Math.PI * hz);
+}
+function springLinear(name, steps = 40) {
+  const { zeta, hz } = SPRING[name];
+  const T = springSettle(name);
+  const end = springAt(T, zeta, hz);
+  const pts = ['0'];
+  for (let i = 1; i <= steps; i++) pts.push((springAt((i / steps) * T, zeta, hz) / end).toFixed(4));
+  return `linear(${pts.join(', ')})`;
+}
+
+// ---- src/components/chrome/contours.ts (contourRing is contourRingAt about (0, 0))
+function contourRingAt(seed, r, cx, cy, amplitude = 0.06, steps = 120) {
+  const rnd = seeded(seed);
+  const weights = [1, 0.7, 0.5, 0.35, 0.25];
+  const total = weights.reduce((a, b) => a + b, 0);
+  const harmonics = weights.map((w, k) => ({ a: (amplitude * w) / total, k: k + 2, p: rnd() * Math.PI * 2 }));
+  let d = '';
+  for (let j = 0; j <= steps; j++) {
+    const th = (j / steps) * Math.PI * 2;
+    let f = 1;
+    for (const h of harmonics) f += h.a * Math.sin(h.k * th + h.p);
+    d += `${j ? 'L' : 'M'}${(cx + r * f * Math.cos(th)).toFixed(2)} ${(cy + r * f * Math.sin(th)).toFixed(2)}`;
+  }
+  return `${d}Z`;
+}
+
+// ---- src/components/story/contour.ts
+function ringPaths(o) {
+  const rand = seeded(o.seed);
+  const H = o.harmonics ?? 5, amp = o.amp ?? 0.06, stretch = o.stretch ?? 1.25, steps = o.steps ?? 64;
+  const phase = Array.from({ length: H }, () => rand() * Math.PI * 2);
+  const weight = Array.from({ length: H }, (_, h) => (0.6 + 0.4 * rand()) / (h + 1));
+  const drift = Array.from({ length: H }, () => (rand() - 0.5) * 0.5);
+  const wsum = weight.reduce((a, b) => a + b, 0);
+  const out = [];
+  for (let k = 0; k < o.rings; k++) {
+    const t = o.rings === 1 ? 0 : k / (o.rings - 1);
+    const r = o.rMin + (o.rMax - o.rMin) * t;
+    const start = rand() * Math.PI * 2;
+    const pts = [];
+    for (let i = 0; i < steps; i++) {
+      const th = start + (i / steps) * Math.PI * 2;
+      let f = 0;
+      for (let h = 0; h < H; h++) f += weight[h] * Math.sin((h + 1) * th + phase[h] + drift[h] * k);
+      const rr = r * (1 + (amp * 1.6 * f) / wsum);
+      pts.push([o.cx + Math.cos(th) * rr * stretch, o.cy + Math.sin(th) * rr]);
+    }
+    out.push(closedSpline(pts));
+  }
+  return out;
+}
+const fr1 = (n) => Math.round(n * 10) / 10;
+function closedSpline(p) {
+  const n = p.length;
+  const at = (i) => p[((i % n) + n) % n];
+  let d = `M${fr1(at(0)[0])} ${fr1(at(0)[1])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += `C${fr1(c1x)} ${fr1(c1y)} ${fr1(c2x)} ${fr1(c2y)} ${fr1(p2[0])} ${fr1(p2[1])}`;
+  }
+  return `${d}Z`;
+}
+
+// ---- src/components/loader/geometry.ts (units u around the model's center)
+const RING_COUNT = 9, N = 72, R_IN = 6, R_OUT = 34, AMP = 0.09, HARMONICS = 5, START = Math.PI, DZ = 2.7;
+const angle = (j) => START + (2 * Math.PI * j) / N;
+const f2 = (n) => +n.toFixed(2);
+const toPathFine = (pts) => `M${pts.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L')}Z`;
+function hexCorners(R) {
+  const c = Math.cos(Math.PI / 6);
+  return [[0, -R], [-c * R, -R / 2], [-c * R, R / 2], [0, R], [c * R, R / 2], [c * R, -R / 2]];
+}
+function markTargets(R) {
+  const H = hexCorners(R);
+  const hex = Array.from({ length: N }, (_, j) => {
+    const d = [Math.cos(angle(j)), Math.sin(angle(j))];
+    let best = R;
+    H.forEach((a, k) => {
+      const b = H[(k + 1) % H.length];
+      const e = [b[0] - a[0], b[1] - a[1]];
+      const den = d[0] * e[1] - d[1] * e[0];
+      if (Math.abs(den) < 1e-9) return;
+      const t = (a[0] * e[1] - a[1] * e[0]) / den;
+      const s = (a[0] * d[1] - a[1] * d[0]) / den;
+      if (t > 0 && s >= -1e-9 && s <= 1 + 1e-9) best = Math.min(best, t);
+    });
+    return [d[0] * best, d[1] * best];
+  });
+  const circle = Array.from({ length: N }, (_, j) => [R * Math.cos(angle(j)), R * Math.sin(angle(j))]);
+  return { hex, circle };
+}
+const RINGS = (() => {
+  const rnd = seeded(20261024);
+  const basePhase = Array.from({ length: HARMONICS }, () => rnd() * 2 * Math.PI);
+  return Array.from({ length: RING_COUNT }, (_, i) => {
+    const r = R_IN + ((R_OUT - R_IN) * i) / (RING_COUNT - 1);
+    const phase = basePhase.map((p) => p + (rnd() - 0.5) * 0.8);
+    const f = Array.from({ length: N }, (_, j) => phase.reduce((s, p, k) => s + Math.sin((k + 1) * angle(j) + p) / (k + 1), 0));
+    const peak = Math.max(...f.map(Math.abs));
+    const cx = (i - 6) * 0.8, cy = (6 - i) * 0.4;
+    const pts = f.map((v, j) => { const rr = r * (1 + (AMP * v) / peak); return [f2(cx + rr * Math.cos(angle(j))), f2(cy + rr * Math.sin(angle(j)))]; });
+    const t = i / (RING_COUNT - 1);
+    return { i, pts, z: f2((RING_COUNT - 1 - i) * DZ), fill: Math.round(46 - 38 * t), edge: f2(1 - 0.4 * t), w: i % 4 === 0 ? 2.25 : 1.5 };
+  });
+})();
+const CIRCLE_RING = RING_COUNT - 1;
+
+// ============================================================================ DEMO TOKENS
+// The specimen's own clock and layout (demo cadence, chosen for reading; the site's values are in the kit).
+const D = window.MOTION.duration;
+const PH = { out: 0.4, back: 4.0 };          // two pushes per loop: tokens run out, then back
+const SWEEP = 1.6;                           // s: ease plots sweep x from 0 to 1 at constant speed
+const SPRING_WIN = 1.2;                      // s: spring plots' time axis (settle, the slowest, lands at 1.15 s)
+const DRAIN = 0.55;                          // DUR bars drain in 0.55x their fill time (exits 40 to 50 percent shorter)
+const RINGS_T = { converge: 1.2, apart: 3.6, morph: 0.6, step: 0.035, erase: 5.2, draw: 6.0, R: 20 };
+const FIELD_T = { erase: 4.6, draw: 5.6 };
+const DRAW = { dur: 0.7, ease: EASE.quart };               // ring draw-on (the site footer: 0.7 s, 35 ms apart, quart)
+const ERASE = { dur: 0.7 * DRAIN, ease: EASE.inExpo };     // ring erase: the exit curve, 0.55x
+const FLOOD = { seed: 2617, amp: 0.04, steps: 96, R: 92, grow: 2.4, regrow: 6.3, dur: 0.6 };  // theme flood: seed, amp, steps, 600 ms from the site
+const C = { ink: '#16283B', muted: '#46607A', line: '#D8E0E8', accent: '#0F766E', bg: '#F7F9FB' };
+const LAYOUT = {
+  ease: { x: 72, cols: [72, 388], rows: [204, 380, 556, 732], plotW: 176, plotY: 50, plotH: 104, jsX: 214, cssX: 250, vMin: -0.1, vMax: 1.2 },
+  dur: { y: 902, rowY: 914, pitch: 15, cols: [72, 380], nameW: 128, barW: 130 },
+  spring: { x: 728, rows: [204, 338, 472, 606, 740, 874], plotW: 300, plotY: 50, plotH: 74, trackX: 330, trackW: 160, jsY: 70, cssY: 102, vMin: -0.05, vMax: 1.2 },
+  rings: { x: 1304, w: 544, top: 236, h: 516 },
+  field: { x: 1304, y: 800, w: 264, h: 204 },
+  flood: { x: 1584, y: 800, w: 264, h: 204 },
+};
+
+// ============================================================================ BUILD (once)
+const NS = 'http://www.w3.org/2000/svg';
+const art = document.getElementById('art');
+const stage = document.getElementById('stage');
+function el(tag, attrs, parent = art) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+function txt(x, y, s, cls, anchor, parent = art) { const e = el('text', { x, y, class: cls }, parent); if (anchor) e.setAttribute('text-anchor', anchor); e.textContent = s; return e; }
+const fx = (n) => n.toFixed(2);
+function curve(fn, x0, x1, n, X, Y) { let d = ''; for (let i = 0; i <= n; i++) { const x = x0 + ((x1 - x0) * i) / n; d += `${i ? 'L' : 'M'}${fx(X(x))} ${fx(Y(fn(x)))}`; } return d; }
+function twin(x, y) { const d = document.createElement('div'); d.className = 'twin'; d.style.left = `${x - 6}px`; d.style.top = `${y - 6}px`; stage.appendChild(d); return d; }
+function legend(xr, y) {
+  // right-aligned: "(circle) JS   (square) CSS"
+  el('circle', { cx: xr - 112, cy: y - 4.5, r: 5, fill: C.accent });
+  txt(xr - 102, y, 'JS', 'mono13');
+  el('rect', { x: xr - 52, y: y - 10, width: 11, height: 11, fill: C.bg, stroke: C.accent, 'stroke-width': 2 });
+  txt(xr - 34, y, 'CSS', 'mono13');
+}
+
+// header
+txt(72, 86, 'Motion tokens kit', 'title');
+txt(72, 116, 'src/lib/motion.ts · springCss.ts · contours.ts · contour.ts · loader/geometry.ts', 'mono13');
+const clockT = txt(1848, 86, '', 'clock', 'end');
+const clockF = txt(1848, 116, '', 'mono13', 'end');
+el('line', { x1: 72, y1: 140, x2: 1848, y2: 140, stroke: C.line, 'stroke-width': 1 });
+
+// panel titles
+txt(72, 178, 'EASE', 'head'); txt(124, 178, 'easeAt(e, x) · bezier(e)', 'mono13'); legend(672, 178);
+txt(728, 178, 'SPRING', 'head'); txt(796, 178, 'springAt · springLinear · motionSpring', 'mono13'); legend(1248, 178);
+txt(1304, 178, 'CONTOURS', 'head'); txt(1402, 178, 'seeded(seed) · same seed, same rings', 'mono13');
+
+// ---- EASE cells
+const easeCells = Object.keys(EASE).map((name, n) => {
+  const L = LAYOUT.ease, X0 = L.cols[n % 2], Y0 = L.rows[Math.floor(n / 2)];
+  const e = EASE[name];
+  const PX = X0, PY = Y0 + L.plotY;
+  const X = (x) => PX + x * L.plotW;
+  const Y = (v) => PY + ((L.vMax - v) / (L.vMax - L.vMin)) * L.plotH;
+  txt(X0, Y0 + 18, name, 'name');
+  txt(X0, Y0 + 38, `${e.join(', ')}  ≈ ${GSAP_EASE[name]}`, 'spec');
+  for (const v of [0, 1]) el('line', { x1: PX, y1: Y(v), x2: PX + L.plotW, y2: Y(v), stroke: C.line, 'stroke-width': 1 });
+  el('path', { d: curve((x) => easeAt(e, x), 0, 1, 96, X, Y), fill: 'none', stroke: C.ink, 'stroke-opacity': 0.2, 'stroke-width': 1.5 });
+  const head = el('line', { x1: 0, y1: Y(L.vMin), x2: 0, y2: Y(L.vMax), stroke: C.line, 'stroke-width': 1 });
+  const trace = el('path', { d: '', fill: 'none', stroke: C.ink, 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  const dot = el('circle', { r: 4, fill: C.ink });
+  for (const tx of [X0 + L.jsX, X0 + L.cssX]) {
+    el('line', { x1: tx, y1: Y(0), x2: tx, y2: Y(1), stroke: C.ink, 'stroke-opacity': 0.15, 'stroke-width': 2 });
+    for (const v of [0, 1]) el('line', { x1: tx - 5, y1: Y(v), x2: tx + 5, y2: Y(v), stroke: C.ink, 'stroke-opacity': 0.3, 'stroke-width': 1 });
+  }
+  const js = el('circle', { cx: X0 + L.jsX, cy: Y(0), r: 6, fill: C.accent });
+  // CSS twin: the same curve as a CSS cubic-bezier(), on the WAAPI clock the player seeks
+  const tw = twin(X0 + L.cssX, Y(0));
+  const dy = Y(1) - Y(0), ez = bezier(e);
+  tw.animate([
+    { transform: 'translateY(0px)', offset: 0 },
+    { transform: 'translateY(0px)', offset: PH.out / D, easing: ez },
+    { transform: `translateY(${dy}px)`, offset: (PH.out + SWEEP) / D },
+    { transform: `translateY(${dy}px)`, offset: PH.back / D, easing: ez },
+    { transform: 'translateY(0px)', offset: (PH.back + SWEEP) / D },
+    { transform: 'translateY(0px)', offset: 1 },
+  ], { duration: D * 1000, iterations: Infinity, fill: 'both' }).pause();
+  return { e, X, Y, head, trace, dot, js, L };
+});
+
+// ---- REVEAL cell (slot 8): six lines rise REVEAL.rise px over DUR.reveal, STAGGER.item apart; exit DUR.exit
+const revealCell = (() => {
+  const L = LAYOUT.ease, X0 = L.cols[1], Y0 = L.rows[3];
+  txt(X0, Y0 + 18, 'REVEAL', 'name');
+  txt(X0 + 80, Y0 + 18, `at most ${STAGGER.maxChildren}, ${STAGGER.item * 1000} ms apart`, 'spec');
+  txt(X0, Y0 + 38, `rise ${REVEAL.rise} px · in ${DUR.reveal} s · out ${DUR.exit} s`, 'spec');
+  const rnd = seeded(8);
+  const bars = Array.from({ length: STAGGER.maxChildren }, (_, i) => {
+    const w = Math.round(284 * (0.55 + 0.45 * rnd()));
+    return el('rect', { x: X0, y: Y0 + 58 + i * 17, width: w, height: 9, rx: 2, fill: i === 0 ? C.ink : C.muted });
+  });
+  return { bars };
+})();
+
+// ---- DUR strip: bars fill at 1 s per second of the clock, so length is duration
+const durBars = (() => {
+  const L = LAYOUT.dur;
+  txt(72, L.y, 'DUR', 'name'); txt(118, L.y, `seconds · bars fill in real time, drain at ${DRAIN}x`, 'spec');
+  const max = Math.max(...Object.values(DUR));
+  return Object.keys(DUR).map((name, i) => {
+    const col = i < 6 ? 0 : 1, row = i % 6;
+    const x = L.cols[col], y = L.rowY + row * L.pitch;
+    txt(x, y + 10, name, 'spec');
+    const len = (DUR[name] / max) * L.barW;
+    el('rect', { x: x + L.nameW, y: y + 3, width: len, height: 6, fill: C.line });
+    txt(x + L.nameW + L.barW + 8, y + 10, DUR[name].toFixed(2), 'spec');
+    const bar = el('rect', { x: x + L.nameW, y: y + 3, width: 0, height: 6, fill: C.accent });
+    return { dur: DUR[name], len, bar };
+  });
+})();
+
+// ---- SPRING rows
+const springRows = Object.keys(SPRING).map((name, n) => {
+  const L = LAYOUT.spring, X0 = L.x, Y0 = L.rows[n];
+  const { zeta, hz } = SPRING[name];
+  const S = springSettle(name), ms = motionSpring(name);
+  const X = (tau) => X0 + (tau / SPRING_WIN) * L.plotW;
+  const Y = (v) => Y0 + L.plotY + ((L.vMax - v) / (L.vMax - L.vMin)) * L.plotH;
+  txt(X0, Y0 + 18, name, 'name');
+  txt(X0, Y0 + 38, `ζ ${zeta.toFixed(2)} · ${hz.toFixed(1)} Hz · settles ${S.toFixed(2)} s · stiffness ${ms.stiffness.toFixed(0)} · damping ${ms.damping.toFixed(1)}`, 'spec');
+  for (const v of [0, 1]) el('line', { x1: X0, y1: Y(v), x2: X0 + L.plotW, y2: Y(v), stroke: C.line, 'stroke-width': 1 });
+  el('line', { x1: X(S), y1: Y(0), x2: X(S), y2: Y(1), stroke: C.muted, 'stroke-width': 1, 'stroke-dasharray': '3 3' });
+  el('path', { d: curve((tau) => springAt(tau, zeta, hz), 0, SPRING_WIN, 120, X, Y), fill: 'none', stroke: C.ink, 'stroke-opacity': 0.2, 'stroke-width': 1.5 });
+  // springLinear(name)'s 41 samples, placed on their own times: the CSS easing is the same spring
+  const lin = springLinear(name);
+  lin.slice(7, -1).split(', ').map(Number).forEach((v, i) => el('circle', { cx: fx(X((i / 40) * S)), cy: fx(Y(v)), r: 1.6, fill: C.muted }));
+  const trace = el('path', { d: '', fill: 'none', stroke: C.ink, 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  const dot = el('circle', { r: 4, fill: C.ink });
+  const tx0 = X0 + L.trackX, tx1 = tx0 + L.trackW;
+  for (const ty of [Y0 + L.jsY, Y0 + L.cssY]) {
+    el('line', { x1: tx0, y1: ty, x2: tx1, y2: ty, stroke: C.ink, 'stroke-opacity': 0.15, 'stroke-width': 2 });
+    for (const x of [tx0, tx1]) el('line', { x1: x, y1: ty - 5, x2: x, y2: ty + 5, stroke: C.ink, 'stroke-opacity': 0.3, 'stroke-width': 1 });
+  }
+  const js = el('circle', { cx: tx0, cy: Y0 + L.jsY, r: 6, fill: C.accent });
+  const tw = twin(tx0, Y0 + L.cssY);
+  tw.animate([
+    { transform: 'translateX(0px)', offset: 0 },
+    { transform: 'translateX(0px)', offset: PH.out / D, easing: lin },
+    { transform: `translateX(${L.trackW}px)`, offset: (PH.out + S) / D },
+    { transform: `translateX(${L.trackW}px)`, offset: PH.back / D, easing: lin },
+    { transform: 'translateX(0px)', offset: (PH.back + S) / D },
+    { transform: 'translateX(0px)', offset: 1 },
+  ], { duration: D * 1000, iterations: Infinity, fill: 'both' }).pause();
+  return { zeta, hz, X, Y, trace, dot, js, tx0, L };
+});
+
+// ---- CONTOURS: loader RINGS converge on markTargets(R)
+const ringsArt = (() => {
+  const L = LAYOUT.rings;
+  txt(L.x, 222, `loader RINGS: ${RING_COUNT} contours × ${N} vertices converge on markTargets(${RINGS_T.R})`, 'mono');
+  const s = L.h / 88;                                  // px per u: the model spans about 88 u
+  const g = el('g', { transform: `translate(${L.x + L.w / 2} ${L.top + L.h / 2}) scale(${s})` });
+  const { hex, circle } = markTargets(RINGS_T.R);
+  const paths = [...RINGS].reverse().map((ring) => {   // base first, so the summit paints on top
+    const p = el('path', { d: toPathFine(ring.pts), fill: C.ink, 'fill-opacity': 0, stroke: C.ink, 'stroke-opacity': ring.edge, 'stroke-width': ring.w / s, 'stroke-linejoin': 'round', pathLength: 1 }, g);
+    return { ring, p, to: ring.i === CIRCLE_RING ? circle : hex };
+  });
+  return { paths };
+})();
+
+// ---- CONTOURS: ringPaths (story/contour.ts), the footer's field
+const fieldArt = (() => {
+  const L = LAYOUT.field;
+  txt(L.x, 788, 'ringPaths: 9 rings, stretch 1.35', 'mono');
+  const g = el('g', { transform: `translate(${L.x} ${L.y})` });
+  const d = ringPaths({ seed: 0xa7e5, rings: 9, cx: L.w / 2, cy: L.h / 2, rMin: 8, rMax: 70, amp: 0.06, stretch: 1.35 });
+  return d.map((dd, i) => el('path', { d: dd, fill: 'none', stroke: C.ink, 'stroke-opacity': (0.7 + (0.24 - 0.7) * (i / (d.length - 1))).toFixed(3), 'stroke-width': 1.25, pathLength: 1 }, g));
+})();
+
+// ---- CONTOURS: contourRingAt flood (chrome/theme.ts), eased by area
+const floodArt = (() => {
+  const L = LAYOUT.flood, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
+  txt(L.x, 788, 'contourRingAt: r = R √quart(p)', 'mono');
+  el('path', { d: contourRingAt(FLOOD.seed, FLOOD.R, cx, cy, FLOOD.amp, FLOOD.steps), fill: 'none', stroke: C.line, 'stroke-width': 1.5, 'stroke-dasharray': '4 4' });
+  const a = el('path', { d: '', fill: C.accent, 'fill-opacity': 0.16, stroke: 'none' });
+  const b = el('path', { d: '', fill: C.bg, stroke: C.bg, 'stroke-width': 2 });
+  const edge = el('path', { d: '', fill: 'none', stroke: C.accent, 'stroke-width': 1.5 });
+  return { cx, cy, a, b, edge };
+})();
+
+// footer: the remaining tokens, read from STAGGER and REVEAL
+txt(72, 1046, `STAGGER letter ${STAGGER.letter} s · word ${STAGGER.word} s · line ${STAGGER.line} s · item ${STAGGER.item} s, at most ${STAGGER.maxChildren} children · frame 1/60 s · REVEAL in view ${REVEAL.amount * 100} percent, once`, 'mono13');
+
+// ============================================================================ renderAt (pure function of t)
+// Phase of a push: which push is running, and the seconds since it started (t before the first push
+// belongs to the previous loop's second push, so the seam is continuous).
+function push(t) {
+  if (t < PH.out) return { back: true, s: t + D - PH.back };
+  if (t < PH.back) return { back: false, s: t - PH.out };
+  return { back: true, s: t - PH.back };
+}
+
+window.renderAt = function (t) {
+  const f = Math.round(t * window.MOTION.fps);
+  clockT.textContent = `t ${t.toFixed(3)} s`;
+  clockF.textContent = `frame ${String(f).padStart(3, '0')} of ${Math.round(D * window.MOTION.fps)} · 60 fps · ${D} s loop`;
+  const P = push(t);
+
+  // EASE: x sweeps at constant speed (the plot's time axis); markers ride ease(x), and ride it back
+  const x = progress(P.s, 0, SWEEP);
+  for (const c of easeCells) {
+    const v = easeAt(c.e, x);
+    c.trace.setAttribute('d', x > 0 ? curve((u) => easeAt(c.e, u), 0, x, Math.max(1, Math.ceil(96 * x)), c.X, c.Y) : '');
+    c.head.setAttribute('x1', fx(c.X(x))); c.head.setAttribute('x2', fx(c.X(x)));
+    c.dot.setAttribute('cx', fx(c.X(x))); c.dot.setAttribute('cy', fx(c.Y(v)));
+    c.js.setAttribute('cy', fx(c.Y(P.back ? 1 - v : v)));
+  }
+
+  // REVEAL: rise and fade on EASE.enter, then exit on EASE.exit in DUR.exit, same stagger
+  revealCell.bars.forEach((b, i) => {
+    const k = P.back ? 1 - easeAt(EASE.exit, progress(P.s - i * STAGGER.item, 0, DUR.exit))
+                     : easeAt(EASE.enter, progress(P.s - i * STAGGER.item, 0, DUR.reveal));
+    b.setAttribute('opacity', k.toFixed(3));
+    b.setAttribute('transform', `translate(0 ${fx((1 - k) * REVEAL.rise)})`);
+  });
+
+  // DUR: linear fill at 1 s per second (progress bars are linear), drain at 1 / DRAIN speed
+  for (const d of durBars) {
+    const k = P.back ? 1 - progress(P.s, 0, d.dur * DRAIN) : progress(P.s, 0, d.dur);
+    d.bar.setAttribute('width', fx(k * d.len));
+  }
+
+  // SPRING: real time; the plot shows progress to target, the markers travel out, then back
+  for (const r of springRows) {
+    const tau = P.s, shown = Math.min(tau, SPRING_WIN);
+    const p = springAt(tau, r.zeta, r.hz);
+    r.trace.setAttribute('d', shown > 0 ? curve((u) => springAt(u, r.zeta, r.hz), 0, shown, Math.max(1, Math.ceil(120 * shown / SPRING_WIN)), r.X, r.Y) : '');
+    r.dot.setAttribute('cx', fx(r.X(shown))); r.dot.setAttribute('cy', fx(r.Y(springAt(shown, r.zeta, r.hz))));
+    r.js.setAttribute('cx', fx(r.tx0 + r.L.trackW * (P.back ? 1 - p : p)));
+  }
+
+  // RINGS: converge summit first, apart base first (EASE.quart), then erase and redraw from the west horizon
+  const T = RINGS_T;
+  for (const { ring, p, to } of ringsArt.paths) {
+    const i = ring.i;
+    const kc = easeAt(EASE.quart, progress(t, T.converge + T.step * i, T.converge + T.step * i + T.morph));
+    const ka = easeAt(EASE.quart, progress(t, T.apart + T.step * (RING_COUNT - 1 - i), T.apart + T.step * (RING_COUNT - 1 - i) + T.morph));
+    const k = t < T.apart ? kc : 1 - ka;
+    p.setAttribute('d', toPathFine(ring.pts.map(([px, py], j) => [px + (to[j][0] - px) * k, py + (to[j][1] - py) * k])));
+    let shown = 1, dash = null;
+    // the tint follows the line: it clears over the first 40 percent of the erase and returns over the last 40 percent of the draw
+    if (t >= T.erase && t < T.draw) { const e = easeAt(ERASE.ease, progress(t, T.erase + T.step * i, T.erase + T.step * i + ERASE.dur)); dash = -e; shown = 1 - progress(e, 0, 0.4); }
+    else if (t >= T.draw) { const d = easeAt(DRAW.ease, progress(t, T.draw + T.step * i, T.draw + T.step * i + DRAW.dur)); dash = 1 - d; shown = progress(d, 0.6, 1); }
+    if (dash === null || dash === 0) { p.removeAttribute('stroke-dasharray'); p.removeAttribute('stroke-dashoffset'); }
+    else { p.setAttribute('stroke-dasharray', '1 1'); p.setAttribute('stroke-dashoffset', dash.toFixed(4)); }
+    // hypsometric tint (46 percent at the summit to 8 at the base, in ink here), cleared as the contour converges
+    p.setAttribute('fill-opacity', ((ring.fill / 100) * 0.14 * (1 - k) * shown).toFixed(4));
+  }
+
+  // ringPaths field: erase inner first on the exit curve, redraw inner first on quart (each ring starts at its seeded angle)
+  fieldArt.forEach((p, i) => {
+    let dash = null;
+    if (t >= FIELD_T.erase && t < FIELD_T.draw) dash = -easeAt(ERASE.ease, progress(t, FIELD_T.erase + RINGS_T.step * i, FIELD_T.erase + RINGS_T.step * i + ERASE.dur));
+    else if (t >= FIELD_T.draw) dash = 1 - easeAt(DRAW.ease, progress(t, FIELD_T.draw + RINGS_T.step * i, FIELD_T.draw + RINGS_T.step * i + DRAW.dur));
+    if (dash === null || dash === 0) { p.removeAttribute('stroke-dasharray'); p.removeAttribute('stroke-dashoffset'); }
+    else { p.setAttribute('stroke-dasharray', '1 1'); p.setAttribute('stroke-dashoffset', dash.toFixed(4)); }
+  });
+
+  // flood: one toggle floods the accent in, the next floods the ground back; radius eased by area
+  const F = floodArt;
+  const pa = progress(t, FLOOD.grow, FLOOD.grow + FLOOD.dur), pb = progress(t, FLOOD.regrow, FLOOD.regrow + FLOOD.dur);
+  const rOf = (q) => FLOOD.R * Math.sqrt(easeAt(EASE.quart, q));
+  const done = pb >= 1;
+  F.a.setAttribute('d', pa > 0 && !done ? contourRingAt(FLOOD.seed, Math.max(0.5, rOf(pa)), F.cx, F.cy, FLOOD.amp, FLOOD.steps) : '');
+  F.b.setAttribute('d', pb > 0 && !done ? contourRingAt(FLOOD.seed, Math.max(0.5, rOf(pb)), F.cx, F.cy, FLOOD.amp, FLOOD.steps) : '');
+  const live = pb > 0 ? pb : pa;
+  const edgeOp = live <= 0 || live >= 1 ? 0 : live > 0.8 ? (1 - live) / 0.2 : 1;   // the edge fades over the last 20 percent
+  F.edge.setAttribute('d', edgeOp > 0 ? contourRingAt(FLOOD.seed, Math.max(0.5, rOf(live)), F.cx, F.cy, FLOOD.amp, FLOOD.steps) : '');
+  F.edge.setAttribute('stroke-opacity', edgeOp.toFixed(3));
+};
+
+window.renderAt(0);
+Promise.all([document.fonts.load('600 17px Geist'), document.fonts.load('400 13px "Geist Mono"')])
+  .catch(() => {})
+  .then(() => document.fonts.ready)
+  .then(() => { window.__ready = true; });
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

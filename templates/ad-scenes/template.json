@@ -1,0 +1,11 @@
+{
+  "title": "Ad Scenes (30 s ad, cutdowns, aspects)",
+  "slug": "ad-scenes",
+  "order": 8,
+  "engine": "seek",
+  "kind": "video",
+  "width": 1080, "height": 1920, "fps": 30, "duration": 30, "loop": false,
+  "description": "A 30 s performance ad master for a generic list app: HOOK, PROBLEM, three MECHANISM steps, PROOF, CTA and END CARD as SCENES data on a 120 BPM beat grid. ?cut=30|15|6 plays a re-directed scene list from CUTS, ?aspect=9x16|16x9|1x1|4x5 recomposes from LAYOUT, captions light word by word, and MOTION_SCORE is built per cut from the scenes' cues.",
+  "teaches": ["SCENES and CUTS as data", "cutdowns re-directed per cut (scenes re-time to their beats)", "story state carried between scenes with a continuity check", "LAYOUT per aspect recomposes the frame", "safe areas per aspect (?safe=1, AD.extent())", "word-timed captions from a CAPTIONS table, .srt export", "beat frames computed from beat indices", "MOTION_SCORE per cut from scene cues", "one element that never cuts: card to CTA pill", "?gif=1 drops grain"],
+  "tags": ["ad", "social", "9:16", "cutdowns", "captions", "product", "sound"]
+}

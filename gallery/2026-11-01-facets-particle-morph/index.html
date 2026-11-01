@@ -1,0 +1,1246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facets particle morph</title>
+<!--
+  BRIEF (the director prompt is prompt.md next to this file; how it was built: PROCESS.md)
+  GOAL:   in 3 swipes a visitor watches one sculpture of 32,768 points write a monogram, re-form into a colonnade and
+          then into the surface plot of a field, and pour into the index of cards below it.
+  OUTPUT: this page, self-contained: the forms are built in the page from seeded builders (FORMS block, no data file),
+          three.js 0.186.1 (importmap, pinned) draws ONE THREE.Points with a RawShaderMaterial (GLSL ES 3.00): one draw
+          call, the morph runs in the vertex shader, JS sends uniforms only.
+  TIME:   lab clock 14.1 s at 60 fps: 0 to 1.6 s intro, 1.6 to 9.6 s scroll u 0 to 1 (8 s per u), 9.6 to 12.6 s release
+          r 0 to 1, then the landed index held 1.5 s (the film's end card). Live: pinned travel P = min(1.15 vh,
+          1000 px); release over 0.5 vh of native scroll, landed by r 0.75.
+  CAMERA: fov 30, spherical poses (POSE), lens shift puts the form at 68 percent of the width (phones: 68 percent down).
+  RENDER: window.MOTION + window.renderAt(t) (pure: seeded data, scroll set synchronously, no clock), __ready.
+  URL:    no params = live native scroll · ?lab=1 player preview · ?render=1 lab · ?t=4.0 frozen · ?u=0.3 · ?r=0.5
+          · ?cut=film (no hero copy, bar, tags or card text; the form centered) · ?tier=phone · ?reduced=1
+  Sample copy and sample data only. The GA monogram is Gleb's own public mark: swap buildMark and the poster SVG paths
+  for yours.
+-->
+<script>
+// Mode first: lab (?render, ?t, ?u, ?r or ?lab) or live. In live the inline player is told to stay idle
+// (?render=1&live=1), so it never shows its HUD or owns a clock; the page then runs on real scroll.
+(function () {
+  var q = new URLSearchParams(location.search);
+  var lab = (q.has('render') || q.has('t') || q.has('u') || q.has('r') || q.has('lab')) && !q.has('live');
+  window.__FACETS_MODE = lab ? 'lab' : 'live';
+  if (q.get('cut') === 'film') document.documentElement.dataset.cut = 'film';
+  window.MOTION = { width: 1536, height: 864, fps: 60, duration: 14.1, loop: false, poster: 1.6, skipDocumentAnimations: true };
+  window.__ready = false;
+  if (!lab && !q.has('render')) {
+    q.set('render', '1'); q.set('live', '1');
+    try { history.replaceState(null, '', '?' + q.toString()); } catch (e) { /* data: and sandboxed frames refuse it; the page still runs live */ }
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js" } }
+</script>
+<style>
+  :root {
+    --navy: #0b1b2e; --surface: #10243e; --line: #1f3a5a; --ink: #e8eef4; --muted: #9fb3c8; --glow: #2e86c1;
+    --accent: #5aa3d6; --snow: #f7f9fb; --l-ink: #16283b; --l-muted: #46607a; --l-line: #d8e0e8; --summit: #1b4f7e;
+    --pin: 1000px; --gutter: 80px;
+    --display: 'Geist', ui-sans-serif, system-ui, sans-serif; --sans: 'Inter', ui-sans-serif, system-ui, sans-serif; --mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--snow); }
+  html.live [data-motion-hud] { display: none !important; }
+  body { font-family: var(--sans); color: var(--l-ink); -webkit-font-smoothing: antialiased; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* top bar: theater tokens over the stage, light tokens once the seam passes under it */
+  .bar { position: fixed; inset: 0 0 auto 0; height: 64px; z-index: 10; display: flex; align-items: center; justify-content: space-between;
+         padding: 0 max(var(--gutter), calc((100vw - 1440px) / 2 + var(--gutter))); color: var(--ink); }
+  .bar[data-zone="solid"] { background: #0b1b2e; box-shadow: 0 1px 0 rgba(31, 58, 90, 0.9); }
+  .bar[data-zone="light"] { color: var(--l-ink); background: rgba(247, 249, 251, 0.94); box-shadow: 0 1px 0 var(--l-line); }
+  .bar .name { font: 600 15px/20px var(--sans); letter-spacing: 0.01em; }
+  .bar nav { display: flex; gap: 32px; font: 500 14px/20px var(--sans); }
+  .bar nav span { opacity: 0.86; }
+
+  /* the stage: two sticky layers share one pinned travel (ground z 0, copy z 3), so the fixed canvas (z 2) sits
+     between them and above the index (z 1): the pour crosses the stage edge onto the snow */
+  .facets { position: relative; height: calc(100vh + var(--pin)); }
+  .stage-bg, .stage-fg { position: sticky; top: 0; height: 100vh; overflow: hidden; }
+  .stage-bg { z-index: 0; background: radial-gradient(60vmax 60vmax at 68% 52%, #10243e, #0b1b2e); border-bottom: 1px solid rgba(46, 134, 193, 0.45); }
+  .stage-fg { z-index: 3; margin-top: -100vh; pointer-events: none; color: var(--ink); }
+  .stage-fg a, .stage-fg button { pointer-events: auto; }
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 2; pointer-events: none; display: block; }
+  .poster { position: absolute; left: 0; top: 0; overflow: visible; }
+
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter); height: 100%; }
+  .hero { height: 100%; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; align-items: center; }
+  .hero-copy { grid-column: 1 / span 5; padding-top: 24px; }
+  .eyebrow { font: 500 12px/16px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 20px; }
+  h1 { font: 700 72px/80px var(--display); letter-spacing: -0.03em; margin: 0 0 24px; color: var(--ink); overflow: hidden; padding-bottom: 6px; }
+  h1 .ch { display: inline-block; white-space: pre; will-change: transform; }
+  .lead { font: 400 22px/32px var(--sans); max-width: 30em; margin: 0 0 36px; color: var(--ink); }
+  .ctas { display: flex; gap: 14px; flex-wrap: wrap; }
+  .btn { font: 600 15px/20px var(--sans); padding: 13px 22px; border-radius: 8px; text-decoration: none; display: inline-block; }
+  .btn.primary { background: var(--accent); color: var(--navy); }
+  .btn.secondary { color: var(--ink); box-shadow: inset 0 0 0 1px rgba(232, 238, 244, 0.42); }
+  .btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+  .captions { position: absolute; left: 50%; top: 84%; width: 440px; }
+  .caption { position: absolute; left: 0; top: 0; width: 100%; }
+  .mask { overflow: hidden; }
+  .mask > * { will-change: transform; }
+  .cap-label { font: 500 12px/16px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+  .cap-line { font: 400 15px/22px var(--sans); color: var(--muted); margin: 0; }
+  .tags { position: absolute; inset: 0; }
+  .tag { position: absolute; left: 0; top: 0; font: 400 11px/16px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; will-change: transform, opacity; opacity: 0; }
+
+  /* the index on snow: the pour lands on its rule, its tabs and the outlines and covers of cards A and B */
+  .exhibits { position: relative; z-index: 1; background: var(--snow); }
+  .ex-inner { max-width: 1440px; margin: 0 auto; padding: 96px var(--gutter) 112px; }
+  .ex-head { display: flex; align-items: center; gap: 16px; }
+  .ex-head h2 { margin: 0; font: 600 12px/16px var(--sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--l-muted); }
+  .ex-rule { flex: 1; height: 1px; background: var(--l-line); }
+  .ex-tabs { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .ex-tabs li { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--l-line); border-radius: 4px; font: 500 11px/1 var(--mono); color: var(--l-muted); }
+  .grid { margin-top: 32px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; }
+  .card { position: relative; border-radius: 10px; padding: 24px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .card .face { position: absolute; inset: 0; border-radius: inherit; background: #fff; border: 1px solid var(--l-line); }
+  .card > :not(.face) { position: relative; }
+  .card.a { grid-column: 1 / span 8; }
+  .card.b { grid-column: 9 / span 4; }
+  .card.half { grid-column: span 6; }
+  .ex-label { margin: 0; font: 500 12px/16px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--summit); }
+  .card h3 { margin: 0; font: 700 30px/36px var(--display); letter-spacing: -0.02em; color: var(--l-ink); }
+  .ex-title { margin: 0; font: 500 15px/22px var(--sans); color: var(--l-muted); }
+  .cover { border-radius: 6px; aspect-ratio: 16 / 10; background: var(--navy); overflow: hidden; }
+  .card.b .cover { flex: 1 1 auto; aspect-ratio: auto; min-height: 225px; background: #eef3f8; }
+  .cover svg { width: 100%; height: 100%; display: block; }
+  .ex-sum { margin: 4px 0 0; font: 400 15px/23px var(--sans); color: var(--l-ink); max-width: 62ch; }
+
+  /* phone (tier C): copy in the top 46 percent, the form at 68 percent, the caption at 86 percent */
+  @media (max-width: 767px) {
+    :root { --gutter: 20px; }
+    .bar nav { display: none; }
+    .hero { grid-template-columns: 1fr; align-items: start; }
+    .hero-copy { grid-column: 1; padding-top: 92px; }
+    h1 { font-size: 44px; line-height: 48px; margin-bottom: 14px; }
+    .eyebrow { margin-bottom: 12px; font-size: 11px; }
+    .lead { font-size: 17px; line-height: 26px; margin-bottom: 18px; }
+    .btn { padding: 11px 16px; font-size: 14px; }
+    .captions { left: 20px; right: 20px; width: auto; top: 86%; }
+    .cap-line { font-size: 14px; line-height: 20px; }
+    .grid { grid-template-columns: 1fr; gap: 20px; }
+    .card.a, .card.b, .card.half { grid-column: 1; }
+    .ex-inner { padding: 72px 20px 88px; }
+    .ex-tabs { display: none; }
+  }
+  /* reduced motion: no pin, no canvas, the mark complete at the lock */
+  html.still .facets { height: 100vh; }
+  html.still #gl { display: none; }
+  html.still .captions, html.still .tags { display: none; }
+  /* the film cut: 7 words on screen at most, so the hero copy, the bar, the tags and the card text stay out (their
+     boxes keep their size, so the pour lands where it lands on the site); the captions center under the form */
+  html[data-cut="film"] .bar, html[data-cut="film"] .hero-copy, html[data-cut="film"] .tags, html[data-cut="film"] .ex-head h2,
+  html[data-cut="film"] .card > :not(.face):not([data-cover]) { visibility: hidden; }
+  html[data-cut="film"] .captions { left: 50%; right: auto; width: 440px; margin-left: -220px; text-align: center; }
+</style>
+</head>
+<body>
+<header class="bar" data-zone="dark"><span class="name">Sample Studio</span><nav><span>Work</span><span>Notes</span><span>About</span><span>Contact</span></nav></header>
+<main>
+  <section class="facets" id="facets" aria-label="Introduction">
+    <div class="stage-bg" aria-hidden="true">
+      <!-- first paint: the construction drawing at the lock position; the particles take over from 0.06 s -->
+      <svg class="poster" id="poster" viewBox="0 0 100 100" aria-hidden="true">
+        <g fill="none" stroke="#E8EEF4" stroke-opacity="0.22" stroke-width="1">
+          <circle cx="50" cy="50" r="44" vector-effect="non-scaling-stroke"/>
+          <path d="M50 6 L11.895 28 L11.895 72 L50 94 L88.105 72 L88.105 28 Z" vector-effect="non-scaling-stroke"/>
+          <path d="M11.895 72 L50 6 L88.105 72" vector-effect="non-scaling-stroke"/>
+        </g>
+        <g id="still-mark" fill="none" stroke="#E8EEF4" stroke-width="4" stroke-linejoin="miter" stroke-miterlimit="1.5" style="display:none">
+          <path d="M88.105 28 L50 6 L11.895 28 L11.895 72 L50 94 L88.105 72 L88.105 50 L24.596 50"/>
+          <path d="M11.895 72 L50 6 L88.105 72"/>
+        </g>
+      </svg>
+    </div>
+    <div class="stage-fg">
+      <div class="wrap">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow" id="eyebrow">Sample studio, portfolio 2026</p>
+            <h1 id="h1" aria-label="Sample Studio">Sample Studio</h1>
+            <p class="lead" id="lead">One sculpture of points writes the mark, re-forms into each side of the work as you scroll, and then pours into the index below.</p>
+            <div class="ctas" id="ctas"><a class="btn primary" href="#exhibits">See the work</a><a class="btn secondary" href="#">Get in touch</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="captions" id="captions" aria-live="polite">
+        <div class="caption" data-cap="0">
+          <div class="mask"><p class="cap-label">01&nbsp;&nbsp;Form</p></div>
+          <div class="mask"><p class="cap-line">Columns drawn as an engraving.</p></div>
+        </div>
+        <div class="caption" data-cap="1">
+          <div class="mask"><p class="cap-label">02&nbsp;&nbsp;Field</p></div>
+          <div class="mask"><p class="cap-line">A field with a crease.</p></div>
+        </div>
+      </div>
+      <div class="tags" id="tags" aria-hidden="true">
+        <span class="tag" data-tag="x0">X 0</span>
+        <span class="tag" data-tag="xmid">X 0.5</span>
+        <span class="tag" data-tag="x1">X 1</span>
+        <span class="tag" data-tag="t0">T 0</span>
+        <span class="tag" data-tag="crease">Crease, T 0.5</span>
+        <span class="tag" data-tag="t1">T 1</span>
+        <span class="tag" data-tag="trace">Trace</span>
+      </div>
+      <p class="sr-only">A sculpture of points re-forms as the page scrolls: a monogram, a colonnade, and the surface plot of a sample field, which then pours into the index of cards below.</p>
+    </div>
+  </section>
+
+  <section class="exhibits" id="exhibits" aria-labelledby="ex-h">
+    <div class="ex-inner">
+      <div class="ex-head"><h2 id="ex-h">Index</h2><span class="ex-rule" data-ex-rule></span>
+        <ol class="ex-tabs" aria-hidden="true"><li>A</li><li>B</li><li>C</li><li>D</li><li>E</li><li>F</li></ol></div>
+      <div class="grid">
+        <article class="card a" data-exhibit="A">
+          <div class="face"></div>
+          <p class="ex-label">Exhibit A</p><h3>Sample project</h3><p class="ex-title">A placeholder title for the first card</p>
+          <div class="cover" data-cover><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><g fill="none" stroke="#2e86c1" stroke-opacity="0.55" stroke-width="0.5"><path d="M0 74 C22 70 30 52 48 56 S76 34 92 40 S124 22 160 30"/><path d="M0 82 C24 78 34 64 52 66 S80 48 96 52 S126 38 160 44"/><path d="M0 90 C26 86 38 76 56 76 S84 62 100 64 S128 54 160 58"/></g></svg></div>
+          <p class="ex-sum">Sample summary. The particles land on this card's outline and on its cover as one lattice; the face and the cover fill under them, and then the points fade.</p>
+        </article>
+        <article class="card b" data-exhibit="B">
+          <div class="face"></div>
+          <p class="ex-label">Exhibit B</p><h3>Second sample</h3><p class="ex-title">A placeholder title for the second card</p>
+          <div class="cover" data-cover><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><g fill="none" stroke="#1b4f7e" stroke-width="0.8"><path d="M10 80 H30 V64 H50 V48 H70 V32 H90"/></g><g fill="#1b4f7e"><circle cx="30" cy="80" r="1.6"/><circle cx="50" cy="64" r="1.6"/><circle cx="70" cy="48" r="1.6"/><circle cx="90" cy="32" r="1.6"/></g></svg></div>
+          <p class="ex-sum">Card B fills 80 ms after card A.</p>
+        </article>
+        <article class="card half" data-exhibit="C"><div class="face"></div><p class="ex-label">Exhibit C</p><h3>Third sample</h3><p class="ex-title">Placeholder title</p><div class="cover" style="background:#eef3f8"></div></article>
+        <article class="card half" data-exhibit="D"><div class="face"></div><p class="ex-label">Exhibit D</p><h3>Fourth sample</h3><p class="ex-title">Placeholder title</p><div class="cover" style="background:#eef3f8"></div></article>
+        <article class="card half" data-exhibit="E"><div class="face"></div><p class="ex-label">Exhibit E</p><h3>Fifth sample</h3><p class="ex-title">Placeholder title</p><div class="cover" style="background:#eef3f8"></div></article>
+        <article class="card half" data-exhibit="F"><div class="face"></div><p class="ex-label">Exhibit F</p><h3>Sixth sample</h3><p class="ex-title">Placeholder title</p><div class="cover" style="background:#eef3f8"></div></article>
+      </div>
+    </div>
+  </section>
+</main>
+<canvas id="gl" aria-hidden="true"></canvas>
+<script type="module">
+import * as THREE from 'three';
+
+// ================================================================ TOKENS (prompt.md B2, B3, B4)
+const MODE = window.__FACETS_MODE;
+const Q = new URLSearchParams(location.search);
+const PHONE = Q.get('tier') === 'phone' || innerWidth < 768;
+const REDUCED = Q.has('reduced') || (MODE === 'live' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+if (MODE === 'live') document.documentElement.classList.add('live');
+const LAB = { intro: 1.6, scroll: 8, release: 3 };                  // lab clock: s for the intro, s per u, s for r 0 to 1
+const PIN = { k: 1.15, max: 1000 };                                   // P = min(1.15 vh, 1000 px)
+// scroll split: break 0 to 0.04, M1 0.04 to 0.17, hold FORM 0.17 to 0.42, M2 0.42 to 0.55, hold FIELD 0.55 to 1
+// (311 px swipes at 864 px tall land at u 0.31, 0.63 and 0.94: every one in a hold, at least 60 px from a move)
+const WIN = { m1: [0.04, 0.17], m2: [0.42, 0.55], rel: [0.04, 0.75] };
+const CAP_AT = [WIN.m1[0] + 0.6 * (WIN.m1[1] - WIN.m1[0]), WIN.m2[0] + 0.6 * (WIN.m2[1] - WIN.m2[0])];   // captions swap at m 0.60
+const HAND_AT = 0.78;                                                 // release r where the card faces fill
+const RELEASE_SHARES = [36, 50, 7, 7];                                // outlines, covers, rule, index tabs
+const PHONE_TAGS = new Set(['x0', 'xmid', 'trace']);                  // three tags on phones, all clear of the surface
+const AMBIENT = { idle: 3.5, settle: 1.5 };                           // live ambient stops 5 s after the last input (WCAG 2.2.2)
+const FILM = document.documentElement.dataset.cut === 'film';          // ?cut=film: no copy column, so no lens shift
+const POSE = PHONE
+  ? { start: 28, lock: 24, form: [29, 29], field: [32, 32], shift: FILM ? [0, 0] : [0, -0.36], tx: 0 }
+  : { start: 18.5, lock: 16, form: [15.5, 15.0], field: [16.2, 15.8], shift: FILM ? [0, 0] : [0.36, 0.0], tx: -0.25 };
+const DRAWN = PHONE ? 8192 : 32768;
+const DPR_CAP = 1.5;
+const HEX = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+// role: [theater low, theater high, snow, size px]. Roles 4 to 7 are reserved (the site's map form used them).
+const ROLES = [
+  ['#E8EEF4', '#E8EEF4', '#1B4F7E', 1.7],   // 0 mark strokes
+  ['#1B4B70', '#1B4B70', '#1B4F7E', 1.1],   // 1 construction circle and chord
+  ['#1F3A5A', '#E8EEF4', '#1B4F7E', 1.6],   // 2 colonnade stipple (ramp by light)
+  ['#E8EEF4', '#E8EEF4', '#1B4F7E', 1.4],   // 3 colonnade lines
+  ['#9FB3C8', '#9FB3C8', '#1B4F7E', 1.4], ['#344659', '#344659', '#1B4F7E', 1.2], ['#2E86C1', '#5AA3D6', '#1B4F7E', 2.0], ['#2E86C1', '#5AA3D6', '#1B4F7E', 2.0],
+  ['#1B4F7E', '#CFE3FF', '#1B4F7E', 1.6],   // 8 field fill (ramp by value through FIELD_MID)
+  ['#E8EEF4', '#E8EEF4', '#1B4F7E', 2.4],   // 9 trace
+  ['#7DB8E1', '#7DB8E1', '#1B4F7E', 2.8],   // 10 crease: the brightest, thickest line on the field
+  ['#4E5F73', '#4E5F73', '#46607A', 1.1],   // 11 floor frame and ticks
+  ['#9FB3C8', '#9FB3C8', '#46607A', 1.4],   // 12 front edge
+  ['#E8EEF4', '#E8EEF4', '#1B4F7E', 1.4],   // 13 release: card outlines and tabs
+  ['#9FB3C8', '#9FB3C8', '#46607A', 1.6],   // 14 release: cover lattices
+  ['#E8EEF4', '#E8EEF4', '#16283B', 1.4],   // 15 release: the index rule
+];
+const FIELD_MID = '#5AA3D6';
+
+// ================================================================ PURE HELPERS
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+function bez(x1, y1, x2, y2) {        // cubic-bezier as a 256-entry LUT, built once
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const lut = new Float32Array(257);
+  for (let i = 0; i <= 256; i++) { const x = i / 256; let lo = 0, hi = 1, t = x; for (let k = 0; k < 30; k++) { const v = ((ax * t + bx) * t + cx) * t; if (v < x) lo = t; else hi = t; t = (lo + hi) / 2; } lut[i] = ((ay * t + by) * t + cy) * t; }
+  return (x) => { if (x <= 0) return 0; if (x >= 1) return 1; const f = x * 256, i = f | 0; return lut[i] + (lut[i + 1] - lut[i]) * (f - i); };
+}
+const E = { quart: bez(0.76, 0, 0.24, 1), enter: bez(0.2, 0.8, 0.2, 1), sine: bez(0.37, 0, 0.63, 1), expo: bez(0.16, 1, 0.3, 1), inExpo: bez(0.7, 0, 0.84, 0), exit: bez(0.4, 0, 1, 1) };
+
+// ================================================================ FORMS:begin (pure builders: no DOM, no I/O; a worker can run them)
+// Every builder fills exactly n particles in world units with a role (0..15) and two channels:
+// c1 = ramp position (0..1), c2 = brightness multiplier (0..1), aux = intro arrival (s).
+const N_FULL = 32768;
+const SEED = 20261026;
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const TAU = Math.PI * 2;
+const lerp = (a, b, t) => a + (b - a) * t;
+function norm3(x, y, z) { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
+const easeExpoF = bez(0.16, 1, 0.3, 1);
+const inOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+function invert(fn, f) { let lo = 0, hi = 1; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (fn(m) < f) lo = m; else hi = m; } return (lo + hi) / 2; }
+function alloc(total, weights) {        // largest-remainder split of total by weights
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const raw = weights.map((w) => (w / sum) * total);
+  const out = raw.map(Math.floor);
+  const left = total - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, i) => [r - Math.floor(r), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; k < left; k++) out[order[k % order.length][1]]++;
+  return out;
+}
+class Buf {
+  constructor(n) { this.n = n; this.k = 0; this.pos = new Float32Array(n * 3); this.role = new Uint8Array(n); this.c1 = new Float32Array(n); this.c2 = new Float32Array(n); this.aux = new Float32Array(n); }
+  push(x, y, z, role, c1 = 1, c2 = 1, aux = 0) {
+    const k = this.k++;
+    if (k >= this.n) throw new Error('form overflow');
+    this.pos[k * 3] = x; this.pos[k * 3 + 1] = y; this.pos[k * 3 + 2] = z;
+    this.role[k] = role; this.c1[k] = clamp(c1); this.c2[k] = clamp(c2); this.aux[k] = aux;
+  }
+  done(name) { if (this.k !== this.n) throw new Error(`${name}: ${this.k} of ${this.n}`); return this; }
+}
+
+// ---- MARK: the GA monogram as a cube seen down its body diagonal, written so the lock camera (on +z at rLock)
+// sees the 2D mark exactly (an anamorphic lock); off axis it opens into a 3D crystal.
+const MARK = { R: 2.0, w: 0.18, rLock: 16, h: 0.353553, c: 0.866025 };
+function buildMark(n, rng) {
+  const { R, w, rLock } = MARK;
+  const hw = w / 2, h = MARK.h * R, c = MARK.c * R;
+  const P = { V0: [0, R, -h], V1: [-c, R / 2, h], V2: [-c, -R / 2, -h], V3: [0, -R, h], V4: [c, -R / 2, -h], V5: [c, R / 2, h], M: [c, 0, 0], B0: [-0.57735 * R, 0, -h] };
+  const e60 = hw * Math.tan(Math.PI / 6), e90 = hw;   // miter extension for a 60 and a 90 degree turn
+  const strokes = {
+    G: [['V5', 'V0', 0, e60], ['V0', 'V1', e60, e60], ['V1', 'V2', e60, e60], ['V2', 'V3', e60, e60], ['V3', 'V4', e60, e60], ['V4', 'M', e60, e90]],
+    A: [['V2', 'V0', 0, 0], ['V0', 'V4', 0, 0]],
+    bar: [['B0', 'M', 0, e90]],
+  };
+  const counts = alloc(n, [15586, 9816, 4089, 2621, 656]);
+  const out = new Buf(n);
+  const lock = (x, y, z) => { const k = (rLock - z) / rLock; return [x * k, y * k, z]; };
+  const write = (segs, total, timeOf) => {
+    const lens = segs.map(([a, b, ea, eb]) => Math.hypot(P[b][0] - P[a][0], P[b][1] - P[a][1]) + ea + eb);
+    const per = alloc(total, lens);
+    const core = segs.map(([a, b]) => Math.hypot(P[b][0] - P[a][0], P[b][1] - P[a][1]));
+    const coreSum = core.reduce((x, y) => x + y, 0);
+    let before = 0;
+    segs.forEach(([a, b, ea, eb], si) => {
+      const A = P[a], B = P[b], L = core[si];
+      const dx = (B[0] - A[0]) / L, dy = (B[1] - A[1]) / L, nx = -dy, ny = dx;
+      for (let k = 0; k < per[si]; k++) {
+        const s = -ea + rng() * (L + ea + eb);
+        const sc = clamp(s / L);
+        const cx = A[0] + dx * s, cy = A[1] + dy * s, zc = lerp(A[2], B[2], sc);
+        const f = rng();
+        let off, dz, br;
+        if (f < 0.34) { off = (rng() - 0.5) * w; dz = hw; br = 1.0; }
+        else if (f < 0.56) { off = (rng() - 0.5) * w; dz = -hw; br = 0.4; }
+        else { off = f < 0.78 ? -hw : hw; dz = (rng() - 0.5) * w; br = 0.62; }
+        const [x, y, z] = lock(cx + nx * off, cy + ny * off, zc + dz);
+        out.push(x, y, z, 0, 1, br, timeOf((before + sc * L) / coreSum));
+      }
+      before += L;
+    });
+  };
+  // intro write order: G 0.10 to 0.80 s from V5 around to M; A 0.55 to 1.00 s; bar 0.90 to 1.15 s
+  write(strokes.G, counts[0], (f) => 0.10 + 0.70 * invert(inOutCubic, f));
+  write(strokes.A, counts[1], (f) => 0.55 + 0.45 * invert(inOutCubic, f));
+  write(strokes.bar, counts[2], (f) => 0.90 + 0.25 * invert(easeExpoF, f));
+  // construction circle r = R in the z = 0 plane, clockwise from the top, 0.05 to 0.70 s
+  for (let k = 0; k < counts[3]; k++) {
+    const f = (k + rng()) / counts[3];
+    const a = Math.PI / 2 - TAU * f, r = R + (rng() - 0.5) * 0.012;
+    out.push(r * Math.cos(a), r * Math.sin(a), 0, 1, 1, 1, 0.05 + 0.65 * f);
+  }
+  // construction chord V2 to V4 at z = -h, 0.30 to 0.70 s
+  for (let k = 0; k < counts[4]; k++) {
+    const f = (k + rng()) / counts[4];
+    const [x, y, z] = lock(lerp(-c, c, f), -R / 2 + (rng() - 0.5) * 0.008, -h);
+    out.push(x, y, z, 1, 1, 1, 0.30 + 0.40 * f);
+  }
+  return out.done('mark');
+}
+
+// ---- FORM: a hexastyle Doric colonnade, procedural, drawn as an engraving. A raking key from the upper left, about
+// 70 degrees off the hold camera, so every shaft shows a lit flank and a terminator; tone is carried by DENSITY:
+// lit faces take dense bright points, shadow faces keep about 3 percent of them.
+const COL_L = norm3(-0.78, 0.52, 0.34);
+const lit = (nx, ny, nz, L = COL_L) => Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+function stippleArea(out, parts, count, rng, L = COL_L, role = 2) {
+  const areas = parts.map((p) => p.area), tot = areas.reduce((a, b) => a + b, 0);
+  const cdf = []; let acc = 0; for (const a of areas) { acc += a / tot; cdf.push(acc); }
+  let k = 0, guard = 0;
+  while (k < count) {
+    if (++guard > count * 400) throw new Error('stipple stuck');
+    const r = rng(); let i = 0; while (i < cdf.length - 1 && r > cdf[i]) i++;
+    const s = parts[i].s(rng); if (!s) continue;
+    const [x, y, z, nx, ny, nz] = s;
+    const nl = lit(nx, ny, nz, L);
+    if (rng() > 0.03 + 0.97 * Math.pow(nl, 1.6)) continue;
+    out.push(x, y, z, role, Math.pow(nl, 0.85), 1); k++;
+  }
+}
+// br: brightness per segment, a number or (segIndex) => number. Role 3 scales c2; role 2 (the stipple ramp) takes it
+// as c1, so a dim line fades into the line color instead of toward black.
+function lines(out, segs, count, rng, role = 3, jitter = 0.003, br = 1) {
+  const lens = segs.map((s) => Math.hypot(s[3] - s[0], s[4] - s[1], s[5] - s[2]));
+  const per = alloc(count, lens);
+  segs.forEach((s, i) => {
+    const b = typeof br === 'function' ? br(i) : br;
+    for (let k = 0; k < per[i]; k++) {
+      const t = (k + rng()) / per[i];
+      out.push(lerp(s[0], s[3], t) + (rng() - 0.5) * jitter, lerp(s[1], s[4], t) + (rng() - 0.5) * jitter, lerp(s[2], s[5], t) + (rng() - 0.5) * jitter, role, role === 2 ? b : 1, role === 2 ? 1 : b);
+    }
+  });
+}
+function aaQuad(axis, v, a0, a1, b0, b1, sign) {   // axis-aligned quad: fixed axis at v, spans on the other two, outward sign
+  const area = Math.abs((a1 - a0) * (b1 - b0));
+  return { area, s: (rng) => {
+    const a = lerp(a0, a1, rng()), b = lerp(b0, b1, rng());
+    if (axis === 'x') return [v, a, b, sign, 0, 0];
+    if (axis === 'y') return [a, v, b, 0, sign, 0];
+    return [a, b, v, 0, 0, sign];
+  } };
+}
+const COL = { colX: [-2.25, -1.35, -0.45, 0.45, 1.35, 2.25], rowZ: [0.45, -0.45] };
+function buildColonnade(n, rng) {
+  if (n !== N_FULL) throw new Error('the colonnade is authored at 32,768 (phones draw a prefix)');
+  const out = new Buf(n);
+  const yS = -1.65, Hs = 1.96, R0 = 0.2, R1 = 0.156;
+  const entasis = (x) => 0.0048 * (x < 0.4 ? Math.sin((Math.PI / 2) * (x / 0.4)) : Math.cos((Math.PI / 2) * ((x - 0.4) / 0.6)));
+  const rBase = (hh) => R0 + (R1 - R0) * (hh / Hs) + entasis(hh / Hs);
+  const column = (cx, cz, shaftArea, arris, echinus, abacus) => {
+    stippleArea(out, [{ area: 1, s: (r) => {             // shaft with 20 flutes
+      const th = TAU * r(), hh = Hs * r(), rb = rBase(hh);
+      const cc = Math.cos(10 * th), fl = 1 - 0.035 * (1 - Math.abs(cc)), rr = rb * fl;
+      const drdth = rb * 0.035 * (-10 * Math.sin(10 * th) * Math.sign(cc || 1));
+      const ct = Math.cos(th), st = Math.sin(th);
+      const [nx, , nz] = norm3(rr * ct + drdth * st, 0, rr * st - drdth * ct);
+      return [cx + rr * ct, yS + hh, cz + rr * st, nx, 0.02, nz];
+    } }], shaftArea, rng);
+    // 10 arrises as continuous lines (the engraver's hatching), bright on the lit flank, fading through the terminator
+    const segs = [], segBr = [];
+    for (let k = 0; k < 10; k++) {
+      const th = (k * Math.PI) / 5, ct = Math.cos(th), st = Math.sin(th);
+      const b = 0.08 + 0.92 * Math.pow(lit(ct, 0, st), 0.6);
+      for (let j = 0; j < 4; j++) {
+        const h0 = (Hs * j) / 4, h1 = (Hs * (j + 1)) / 4;
+        segs.push([cx + rBase(h0) * ct, yS + h0, cz + rBase(h0) * st, cx + rBase(h1) * ct, yS + h1, cz + rBase(h1) * st]);
+        segBr.push(b);
+      }
+    }
+    lines(out, segs, arris, rng, 2, 0.002, (i) => segBr[i]);
+    const e0 = 0.31, eh = 0.14, er0 = 0.156, edr = 0.092;   // echinus: quarter-ellipse cushion
+    stippleArea(out, [{ area: 1, s: (r) => {
+      const ph = (Math.PI / 2) * r();
+      const rr = er0 + edr * Math.sin(ph);
+      const wgt = (rr * Math.hypot(edr * Math.cos(ph), eh * Math.sin(ph))) / (0.248 * 0.14);
+      if (r() > wgt) return null;
+      const th = TAU * r(), y = e0 + eh - eh * Math.cos(ph);
+      const l = Math.hypot(Math.sin(ph) / edr, Math.cos(ph) / eh) || 1, a = Math.sin(ph) / edr / l, b = -Math.cos(ph) / eh / l;
+      return [cx + rr * Math.cos(th), y, cz + rr * Math.sin(th), a * Math.cos(th), b, a * Math.sin(th)];
+    } }], echinus, rng);
+    const ha = 0.248, a0 = 0.45, a1 = 0.55;                // abacus
+    stippleArea(out, [
+      aaQuad('z', cz + ha, cx - ha, cx + ha, a0, a1, 1), aaQuad('z', cz - ha, cx - ha, cx + ha, a0, a1, -1),
+      aaQuad('x', cx + ha, a0, a1, cz - ha, cz + ha, 1), aaQuad('x', cx - ha, a0, a1, cz - ha, cz + ha, -1),
+    ], abacus, rng);
+  };
+  for (const cx of COL.colX) column(cx, COL.rowZ[0], 260, 1100, 140, 100);   // front row: 6 x 1,600
+  for (const cx of COL.colX) column(cx, COL.rowZ[1], 180, 760, 96, 64);       // back row: 6 x 1,100
+  // steps: 3,800 = 2,660 surfaces + 1,140 tread nosings
+  const stepParts = [], nosings = [];
+  for (let i = 0; i < 3; i++) {
+    const hw = 2.85 - 0.14 * i, hd = 1.05 - 0.14 * i, y0 = -1.95 + 0.1 * i, y1 = y0 + 0.1;
+    stepParts.push(aaQuad('z', hd, -hw, hw, y0, y1, 1), aaQuad('z', -hd, -hw, hw, y0, y1, -1), aaQuad('x', hw, y0, y1, -hd, hd, 1), aaQuad('x', -hw, y0, y1, -hd, hd, -1));
+    const ihw = hw - 0.14, ihd = hd - 0.14, inner = i < 2;
+    stepParts.push({ area: 4 * hw * hd - (inner ? 4 * ihw * ihd : 0), s: (r) => {
+      const x = lerp(-hw, hw, r()), z = lerp(-hd, hd, r());
+      if (inner && Math.abs(x) < ihw && Math.abs(z) < ihd) return null;
+      return [x, y1, z, 0, 1, 0];
+    } });
+    nosings.push([-hw, y1, hd, hw, y1, hd], [-hw, y1, -hd, hw, y1, -hd], [-hw, y1, -hd, -hw, y1, hd], [hw, y1, -hd, hw, y1, hd]);
+  }
+  stippleArea(out, stepParts, 2660, rng);
+  lines(out, nosings, 1140, rng);
+  // entablature: 7,200
+  const zA = 0.7, zC = 0.8, xA = 2.5, xC = 2.6;
+  stippleArea(out, [aaQuad('z', zA, -xA, xA, 0.55, 0.85, 1), aaQuad('z', zA, -xA, xA, 0.85, 1.15, 1), aaQuad('z', zC, -xC, xC, 1.15, 1.25, 1), aaQuad('y', 1.15, -xC, xC, zA, zC, -1)], 2000, rng);
+  const tri = [];
+  for (let k = 0; k < 11; k++) { const x0 = -2.25 + 0.45 * k; for (const dx of [-0.06, 0, 0.06]) tri.push([x0 + dx, 0.85, zA + 0.004, x0 + dx, 1.15, zA + 0.004]); }
+  lines(out, tri, 900, rng, 3, 0.002);
+  lines(out, [[-xA, 0.85, zA, xA, 0.85, zA], [-xC, 1.15, zC, xC, 1.15, zC], [-xC, 1.25, zC, xC, 1.25, zC]], 700, rng);
+  stippleArea(out, [aaQuad('x', xA, 0.55, 1.15, -zA, zA, 1), aaQuad('x', -xA, 0.55, 1.15, -zA, zA, -1), aaQuad('x', xC, 1.15, 1.25, -zC, zC, 1), aaQuad('x', -xC, 1.15, 1.25, -zC, zC, -1)], 1200, rng);
+  lines(out, [[xA, 0.55, zA, xA, 1.15, zA], [-xA, 0.55, zA, -xA, 1.15, zA], [xA, 0.55, -zA, xA, 1.15, -zA], [-xA, 0.55, -zA, -xA, 1.15, -zA],
+    [xC, 1.25, -zC, xC, 1.25, zC], [-xC, 1.25, -zC, -xC, 1.25, zC]], 400, rng);
+  lines(out, [[-xA, 0.55, zA, xA, 0.55, zA], [-xA, 0.55, -zA, xA, 0.55, -zA], [xA, 0.55, -zA, xA, 0.55, zA], [-xA, 0.55, -zA, -xA, 0.55, zA]], 800, rng);
+  stippleArea(out, [aaQuad('z', -zA, -xA, xA, 0.55, 1.15, -1), aaQuad('z', -zC, -xC, xC, 1.15, 1.25, -1)], 1000, rng);
+  lines(out, [[-xC, 1.15, -zC, xC, 1.15, -zC], [-xC, 1.25, -zC, xC, 1.25, -zC]], 200, rng, 3, 0.003, 0.4);
+  // pediment: 5,568 (slope 13.5 degrees, apex y 1.874)
+  const tn = Math.tan((13.5 * Math.PI) / 180), th = 0.1 / Math.cos((13.5 * Math.PI) / 180);
+  const yTop = (x) => 1.25 + (xC - Math.abs(x)) * tn;
+  const tympanum = (z, sign) => ({ area: 1.2, s: (r) => {
+    const x = lerp(-xC, xC, r()), y = lerp(1.25, 1.874, r());
+    if (y > yTop(x) - th) return null;
+    return [x, y, z, 0, 0, sign];
+  } });
+  const rakeFace = (z, sign) => ({ area: 0.55, s: (r) => { const x = lerp(-xC, xC, r()); return [x, yTop(x) - th * r(), z, 0, 0, sign]; } });
+  stippleArea(out, [tympanum(zA - 0.04, 1)], 2200, rng);
+  stippleArea(out, [rakeFace(zC, 1)], 800, rng);
+  lines(out, [[-xC, 1.25, zC, 0, 1.874, zC], [0, 1.874, zC, xC, 1.25, zC], [-xC + 0.43, 1.25, zC, 0, 1.874 - th, zC], [0, 1.874 - th, zC, xC - 0.43, 1.25, zC]], 600, rng);
+  stippleArea(out, [tympanum(-zA + 0.04, -1), rakeFace(-zC, -1)], 900, rng);
+  lines(out, [[-xC, 1.25, -zC, 0, 1.874, -zC], [0, 1.874, -zC, xC, 1.25, -zC]], 300, rng, 3, 0.003, 0.4);
+  lines(out, [[0, 1.874, -zC, 0, 1.874, zC]], 768, rng);
+  return out.done('colonnade');
+}
+
+// ---- FIELD: the surface plot of a sample field V(s, t) on the unit square (s across, t from back to front): a
+// falling slope, two hills, and a crease at t 0.5 where the back half stands higher. Drawn as a lit, value-colored
+// lattice, the crease as a wall of stems, a trace across the surface, the floor frame with ticks and the front edge.
+// Swap fieldValue for your own function (or a sampled grid): everything else follows it.
+const FIELD = { W: 6.4 * 0.85, D: 4.4 * 0.85, H: 2.2 * 0.85, y0: -0.85, crease: 0.5 };
+function fieldValue(s, t) {
+  const hill = (cs, ct, ws, wt, a) => a * Math.exp(-((s - cs) ** 2) / (2 * ws * ws) - ((t - ct) ** 2) / (2 * wt * wt));
+  let v = 0.10 + 0.42 * (1 - s) * (1 - s) + hill(0.28, 0.22, 0.13, 0.16, 0.42) + hill(0.70, 0.74, 0.12, 0.15, 0.62);
+  if (t < FIELD.crease) v += 0.20 * (1 - 0.55 * s);
+  return v;
+}
+function fieldAxes() {
+  let Vmax = 0;
+  for (let j = 0; j <= 200; j++) for (let i = 0; i <= 200; i++) Vmax = Math.max(Vmax, fieldValue(i / 200, Math.min(j / 200, FIELD.crease - 1e-6)), fieldValue(i / 200, j / 200));
+  const { W, D, H, y0 } = FIELD;
+  return { Vmax, x: (s) => (s - 0.5) * W, y: (v) => y0 + (v / Vmax) * H, z: (t) => (t - 0.5) * D };
+}
+const traceS = (t) => 0.62 - 0.30 * t + 0.07 * Math.sin(3 * Math.PI * t);
+function buildField(n, rng) {
+  const out = new Buf(n);
+  const ax = fieldAxes(), C = FIELD.crease, EPS = 1e-6;
+  const L = norm3(-0.45, 0.8, 0.4);
+  const nLat = 24108, nStep = 3932, nTrace = 2106, nFloor = 1311, nEdge = 1311;
+  if (nLat + nStep + nTrace + nFloor + nEdge !== n) throw new Error('field counts');
+  // lattice 196 (s) x 123 (t), seeded jitter 0.35 cell; normals by central differences on the same side of the crease
+  const GS = 196, GT = 123, dS = 1 / GS, dT = 1 / GT;
+  for (let jt = 0; jt < GT; jt++) for (let is = 0; is < GS; is++) {
+    const s = clamp((is + 0.5 + (rng() - 0.5) * 0.7) * dS), t = clamp((jt + 0.5 + (rng() - 0.5) * 0.7) * dT);
+    const v = fieldValue(s, t);
+    const lo = t < C ? 0 : C, hi = t < C ? C - EPS : 1;
+    const ta = clamp(t - dT * 0.5, lo, hi), tb = clamp(t + dT * 0.5, lo, hi);
+    const dydx = (ax.y(fieldValue(s + dS * 0.5, t)) - ax.y(fieldValue(s - dS * 0.5, t))) / (ax.x(s + dS * 0.5) - ax.x(s - dS * 0.5));
+    const dydz = tb > ta ? (ax.y(fieldValue(s, tb)) - ax.y(fieldValue(s, ta))) / (ax.z(tb) - ax.z(ta)) : 0;
+    const [nx, ny, nz] = norm3(-dydx, 1, -dydz);
+    const nl = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+    out.push(ax.x(s), ax.y(v), ax.z(t), 8, 0.2 + 0.8 * Math.sqrt(clamp(v / ax.Vmax)), 0.35 + 0.65 * nl);
+  }
+  // the crease: stems at 196 spots from V after it up to V before it, allocated by length
+  const stems = [];
+  for (let k = 0; k < 196; k++) {
+    const s = (k + 0.5) / 196, vHi = fieldValue(s, C - EPS), vLo = fieldValue(s, C);
+    stems.push([s, vLo, vHi, ax.y(vHi) - ax.y(vLo)]);
+  }
+  const stemCounts = alloc(nStep, stems.map((st) => st[3] + 0.004));
+  stems.forEach(([s, vLo, vHi], i) => {
+    for (let k = 0; k < stemCounts[i]; k++) out.push(ax.x(s) + (rng() - 0.5) * 0.006, lerp(ax.y(vLo), ax.y(vHi), rng()), ax.z(C) + (rng() - 0.5) * 0.006, 10, 1, 1);
+  });
+  // the trace: s = traceS(t) on the surface, lifted 0.012, in two runs split at the crease
+  const runs = [[], []];
+  for (let i = 0; i <= 400; i++) {
+    const t = i / 400, s = traceS(t), side = t < C ? 0 : 1, tt = side ? Math.max(t, C) : Math.min(t, C - EPS);
+    runs[side].push([ax.x(s), ax.y(fieldValue(s, tt)) + 0.012, ax.z(t)]);
+  }
+  const tsegs = [];
+  for (const run of runs) for (let i = 0; i + 1 < run.length; i++) tsegs.push([...run[i], ...run[i + 1]]);
+  lines(out, tsegs, nTrace, rng, 9, 0.004);
+  // the floor frame at y -0.87 with ticks at s 0, 0.5, 1 (front) and t 0, crease, 1 (right side)
+  const yf = -0.87, x0 = ax.x(0), x1 = ax.x(1), z0 = ax.z(0), z1 = ax.z(1), tk = 0.09;
+  const fsegs = [[x0, yf, z0, x1, yf, z0], [x1, yf, z0, x1, yf, z1], [x1, yf, z1, x0, yf, z1], [x0, yf, z1, x0, yf, z0]];
+  for (const s of [0, 0.5, 1]) fsegs.push([ax.x(s), yf, z1, ax.x(s), yf, z1 + tk]);
+  for (const t of [0, C, 1]) fsegs.push([x1, yf, ax.z(t), x1 + tk, yf, ax.z(t)]);
+  lines(out, fsegs, nFloor, rng, 11, 0.003);
+  // the front edge: V(s, 1)
+  const esegs = [];
+  for (let i = 0; i < 100; i++) esegs.push([ax.x(i / 100), ax.y(fieldValue(i / 100, 1)), z1, ax.x((i + 1) / 100), ax.y(fieldValue((i + 1) / 100, 1)), z1]);
+  lines(out, esegs, nEdge, rng, 12, 0.003);
+  const tr = runs[0][Math.floor(runs[0].length * 0.42)];
+  return Object.assign(out.done('field'), { tags: {
+    x0: [ax.x(0), yf, z1 + tk], xmid: [ax.x(0.5), yf, z1 + tk], x1: [ax.x(1), yf, z1 + tk],
+    t0: [x1 + tk, yf, ax.z(0)], crease: [x1 + tk, yf, ax.z(C)], t1: [x1 + tk, yf, ax.z(1)], trace: [tr[0], tr[1], tr[2]],
+  } });
+}
+
+// ---- PACK: one seeded permutation for everything (particle i holds rank perm[i] in every form, so any prefix of the
+// buffers is a uniform sample: phones draw 8,192). Rank keys make neighbours in one form neighbours in the next: sort
+// by a primary key into 128 bands of 256, then by a secondary key inside each band.
+//   mark, form: height, then x (the building rises from the mark's lower strokes, left stays left)
+//   field:      -z, then x    (the colonnade's base lands on the field's front edge)
+function buildAll(n = N_FULL) {
+  const forms = { mark: buildMark(n, mulberry32(SEED + 1)), form: buildColonnade(n, mulberry32(SEED + 2)), field: buildField(n, mulberry32(SEED + 4)) };
+  const perm = new Uint16Array(n);
+  { const r = mulberry32(SEED); const a = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } perm.set(a); }
+  const KEYS = { mark: [(x, y) => y, (x) => x], form: [(x, y) => y, (x) => x], field: [(x, y, z) => -z, (x) => x] };
+  const q16 = (v) => Math.max(-32767, Math.min(32767, Math.round((v / 8) * 32767)));
+  const pack = (f, [key1, key2]) => {
+    const k1 = new Float64Array(n), k2 = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const x = f.pos[i * 3], y = f.pos[i * 3 + 1], z = f.pos[i * 3 + 2]; k1[i] = key1(x, y, z); k2[i] = key2(x, y, z); }
+    const idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => k1[a] - k1[b] || a - b);
+    const band = n / 128, banded = [];
+    for (let b = 0; b < 128; b++) banded.push(...idx.slice(b * band, (b + 1) * band).sort((a, c) => k2[a] - k2[c] || a - c));
+    const q = new Int16Array(n * 4), aux = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const e = banded[perm[i]];
+      q[i * 4] = q16(f.pos[e * 3]); q[i * 4 + 1] = q16(f.pos[e * 3 + 1]); q[i * 4 + 2] = q16(f.pos[e * 3 + 2]);
+      q[i * 4 + 3] = f.role[e] * 2048 + Math.round(f.c1[e] * 31) * 32 + Math.round(f.c2[e] * 31);
+      aux[i] = f.aux[e];
+    }
+    return { q, aux };
+  };
+  const packed = Object.fromEntries(Object.entries(forms).map(([k, f]) => [k, pack(f, KEYS[k])]));
+  const seed = new Uint8Array(n * 4);   // stagger jitter, arc seed, curl phase, size jitter
+  { const r = mulberry32(SEED ^ 0x5eed); for (let i = 0; i < seed.length; i++) seed[i] = Math.floor(r() * 256); }
+  const aux = new Uint8Array(n * 4);    // intro arrival (s / 1.6), drift phase, drift period, spare
+  { const r = mulberry32(SEED ^ 0xa0e); for (let i = 0; i < n; i++) { aux[i * 4] = Math.round(Math.min(1, packed.mark.aux[i] / 1.6) * 255); aux[i * 4 + 1] = Math.floor(r() * 256); aux[i * 4 + 2] = Math.floor(r() * 256); } }
+  const jit = new Float32Array(n);      // release: seeded jitter across each target line
+  { const r = mulberry32(SEED + 5); for (let i = 0; i < n; i++) jit[i] = r() - 0.5; }
+  const bounds = (f, axis) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { const v = axis[0] * f.pos[i * 3] + axis[1] * f.pos[i * 3 + 1] + axis[2] * f.pos[i * 3 + 2]; lo = Math.min(lo, v); hi = Math.max(hi, v); } return { axis, min: lo, max: hi }; };
+  return {
+    N: n, SEC: { mark: packed.mark.q, form: packed.form.q, field: packed.field.q, seed, aux, jit },
+    META: { mark: MARK, tags: forms.field.tags, order: { m1: bounds(forms.form, [0, 1, 0]), m2: bounds(forms.field, [0, 0, -1]) } },
+  };
+}
+// ================================================================ FORMS:end
+
+// ================================================================ DOM refs and layout (measured on load and resize only)
+const $ = (s) => document.querySelector(s);
+const bar = $('.bar'), poster = $('#poster'), canvas = $('#gl');
+const eyebrow = $('#eyebrow'), h1 = $('#h1'), lead = $('#lead'), ctas = $('#ctas');
+const caps = [...document.querySelectorAll('.caption')].map((c) => ({ el: c, parts: [...c.querySelectorAll('.mask > *')] }));
+const cardA = $('[data-exhibit="A"]'), cardB = $('[data-exhibit="B"]');
+// the card text is native from the moment it scrolls in; the particles draw the outline (the face) and the cover,
+// which fill under them at the handoff
+const fills = [cardA, cardB].map((c) => [c.querySelector('.face'), c.querySelector('[data-cover]')]);
+const H1_TEXT = h1.textContent;
+h1.textContent = '';
+const chars = [...H1_TEXT].map((ch) => { const s = document.createElement('span'); s.className = 'ch'; s.textContent = ch; s.setAttribute('aria-hidden', 'true'); h1.appendChild(s); return s; });
+
+const L = { vw: innerWidth, vh: innerHeight, P: 0, relH: 0, pr: 1 };
+function layout() {
+  L.vw = innerWidth; L.vh = innerHeight;
+  L.P = Math.min(PIN.k * L.vh, PIN.max);   // a swipe is pixels: the cap holds the swipe landings at every height
+  L.relH = 0.5 * L.vh;
+  L.pr = Math.min(devicePixelRatio || 1, DPR_CAP);
+  document.documentElement.style.setProperty('--pin', `${L.P}px`);
+  // the poster sits on the lock pose: hexagon R projects to R / (r tan 15deg) of half the height
+  const rPx = (MARK.R / (POSE.lock * Math.tan(Math.PI / 12))) * (L.vh / 2);
+  const size = rPx / 0.44;
+  const cx = (0.5 + POSE.shift[0] / 2) * L.vw, cy = (0.5 - POSE.shift[1] / 2) * L.vh;
+  poster.style.width = poster.style.height = `${size}px`;
+  poster.style.transform = `translate(${cx - size / 2}px, ${cy - size / 2}px)`;
+}
+
+function stillLayout() {          // reduced motion: the mark complete at the lock position, no canvas
+  document.documentElement.classList.add('still');
+  layout();
+  addEventListener('resize', layout);
+  $('#still-mark').style.display = '';
+  poster.querySelector('g').style.display = 'none';
+  for (const c of chars) c.style.transform = 'none';
+  window.renderAt = () => {};
+  window.__ready = true;
+}
+
+async function bootGL() {
+// ================================================================ DATA: the three forms, built in the page (about 0.3 s)
+const { N, SEC, META } = buildAll(N_FULL);
+const tags = [...document.querySelectorAll('.tag')].map((el) => ({ el, key: el.dataset.tag, at: META.tags[el.dataset.tag] }))
+  .filter((t) => { const keep = !PHONE || PHONE_TAGS.has(t.key); if (!keep) t.el.style.display = 'none'; return keep; });
+
+// ================================================================ GL: one THREE.Points, one RawShaderMaterial
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, premultipliedAlpha: true, antialias: false, depth: true, powerPreference: 'default', preserveDrawingBuffer: MODE === 'lab' });
+renderer.setClearColor(0x000000, 0);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 60);
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(SEC.mark, 4));      // MARK (the attribute three.js counts)
+geo.setAttribute('aForm', new THREE.BufferAttribute(SEC.form, 4));
+geo.setAttribute('aField', new THREE.BufferAttribute(SEC.field, 4));
+geo.setAttribute('aSeed', new THREE.BufferAttribute(SEC.seed, 4, true));
+geo.setAttribute('aAux', new THREE.BufferAttribute(SEC.aux, 4, true));
+const relBuf = new Float32Array(N * 3);
+const relAttr = new THREE.BufferAttribute(relBuf, 3);
+geo.setAttribute('aRel', relAttr);
+geo.setDrawRange(0, DRAWN);
+
+const pal = (k) => { const a = new Float32Array(48); ROLES.forEach((r, i) => a.set(HEX(r[k]), i * 3)); return a; };
+const U = {
+  uSeg: { value: 0 }, uM: { value: 0 }, uOrdAxis: { value: new THREE.Vector3(0, 1, 0) }, uOrd: { value: new THREE.Vector2(0, 1) }, uRelOrd: { value: new THREE.Vector4(0, 1, 0, 1) },
+  uIntroT: { value: 0 }, uLockR: { value: POSE.lock }, uTime: { value: 0 }, uAmb: { value: 0 }, uSizeScale: { value: 1 }, uPoseR: { value: 16 }, uFade: { value: 1 },
+  uCamRight: { value: new THREE.Vector3(1, 0, 0) }, uShift: { value: new THREE.Vector2(...POSE.shift) }, uView: { value: new THREE.Vector2(1, 1) }, uSecTop: { value: 0 }, uRelSize: { value: 1 },
+  uLo: { value: pal(0) }, uHi: { value: pal(1) }, uSn: { value: pal(2) }, uSz: { value: new Float32Array(ROLES.map((r) => r[3])) }, uMid8: { value: new THREE.Vector3(...HEX(FIELD_MID)) },
+  uSeamY: { value: -1 }, uBg: { value: new THREE.Vector3(...HEX('#0B1B2E')) }, uSnowBg: { value: new THREE.Vector3(...HEX('#F7F9FB')) },
+};
+// uSeg: 0 intro (MARK), 1 M1 (MARK to FORM), 2 M2 (FORM to FIELD), 3 release (FIELD to the measured card targets)
+const VERT = /* glsl */`
+precision highp float; precision highp int;
+uniform mat4 projectionMatrix; uniform mat4 viewMatrix; uniform vec3 cameraPosition;
+uniform int uSeg; uniform float uM; uniform vec3 uOrdAxis; uniform vec2 uOrd; uniform vec4 uRelOrd;
+uniform float uIntroT, uLockR, uTime, uAmb, uSizeScale, uPoseR, uFade, uSecTop, uRelSize;
+uniform vec3 uCamRight; uniform vec2 uShift; uniform vec2 uView;
+uniform vec3 uLo[16]; uniform vec3 uHi[16]; uniform vec3 uSn[16]; uniform float uSz[16]; uniform vec3 uMid8;
+in vec4 position; in vec4 aForm; in vec4 aField; in vec3 aRel; in vec4 aSeed; in vec4 aAux;
+out vec3 vCol; out vec3 vSnow; out float vA; out float vFog; out float vSize;
+const float QS = 8.0 / 32767.0; const float PI = 3.14159265;
+void decode(vec4 a, out vec3 p, out int role, out float c1, out float c2) {
+  p = a.xyz * QS;
+  float r = floor(a.w / 2048.0 + 1e-4), rem = a.w - r * 2048.0, q1 = floor(rem / 32.0 + 1e-4);
+  role = int(r + 0.5); c1 = q1 / 31.0; c2 = (rem - q1 * 32.0) / 31.0;
+}
+vec3 roleColor(int r, float c1, float c2) {
+  vec3 c = r == 8 ? (c1 < 0.5 ? mix(uLo[8], uMid8, c1 * 2.0) : mix(uMid8, uHi[8], c1 * 2.0 - 1.0)) : mix(uLo[r], uHi[r], c1);
+  return c * c2;
+}
+// curl of a 3-octave sum-of-sines vector potential (frequencies 0.9, 1.7, 3.1)
+vec3 curl(vec3 p) {
+  vec3 c = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    float f = k == 0 ? 0.9 : (k == 1 ? 1.7 : 3.1), a = 1.0 / (3.0 * f);
+    vec3 q = p * f + vec3(1.7, 4.1, 2.3) * float(k);
+    float sx = sin(q.x), cx = cos(q.x), sy = sin(q.y), cy = cos(q.y), sz = sin(q.z), cz = cos(q.z);
+    c += f * a * vec3(-sx * sy - cz * cx, -sy * sz - cx * cy, -sz * sx - cy * cz);
+  }
+  return c;
+}
+float springAt(float t) {   // spring zeta 0.8, 2 Hz, closed form
+  if (t <= 0.0) return 0.0;
+  float w = 12.566371, wd = w * 0.6;
+  return 1.0 - exp(-0.8 * w * t) * (cos(wd * t) + 1.3333333 * sin(wd * t));
+}
+vec3 seedDir(vec4 s) {
+  float z = fract(s.y * 13.731 + s.w * 3.17) * 2.0 - 1.0, a = 6.2831853 * fract(s.z * 7.317 + s.x * 1.93);
+  float r = sqrt(max(0.0, 1.0 - z * z));
+  return vec3(r * cos(a), z, r * sin(a));
+}
+float quart(float p) { return p < 0.5 ? 8.0 * p * p * p * p : 1.0 - pow(-2.0 * p + 2.0, 4.0) / 2.0; }
+void main() {
+  vec4 Fa = uSeg <= 1 ? position : (uSeg == 2 ? aForm : aField);
+  vec4 Ta = uSeg == 0 ? position : (uSeg == 1 ? aForm : aField);
+  vec3 pF, pT; int iF, iT; float c1F, c2F, c1T, c2T;
+  decode(Fa, pF, iF, c1F, c2F); decode(Ta, pT, iT, c1T, c2T);
+  float alpha = 1.0;
+  if (uSeg <= 1) {                       // intro: each stroke particle falls 0.6 along the lock view ray
+    float dt = uIntroT - aAux.x * 1.6;
+    alpha = clamp(dt / 0.12, 0.0, 1.0);
+    pF += normalize(vec3(0.0, 0.0, uLockR) - pF) * 0.6 * (1.0 - springAt(dt));
+    if (uSeg == 0) pT = pF;
+  }
+  vec3 sd = seedDir(aSeed);
+  vec3 drift = sd * (0.005 * uAmb * sin(6.2831853 * uTime / (6.0 + 4.0 * aAux.z) + 6.2831853 * aAux.y));
+  float e = 0.0;
+  float sizeJ = 0.9 + 0.2 * aSeed.w;
+  if (uSeg == 3) {
+    // RELEASE: the projected FIELD position mixes to its card target in screen space. The pour sweeps left to right
+    // (target x, then y inside a column) on the morph's stagger (spread 0.65, flight 0.35), with a shallow bow that
+    // always lifts before it falls (at most 64 px) and a 5 px curl.
+    vec3 P3 = pF + drift;
+    vec4 vp = viewMatrix * vec4(P3, 1.0); vp.z = min(vp.z, -4.0);
+    vec4 c3 = projectionMatrix * vp; c3.xy += uShift * c3.w;
+    vec2 n3 = c3.xy / c3.w;
+    vec2 a = vec2((n3.x * 0.5 + 0.5) * uView.x, (0.5 - n3.y * 0.5) * uView.y);
+    vec2 b = vec2(aRel.x, uSecTop + aRel.y);
+    float ord = 0.80 * clamp((aRel.x - uRelOrd.z) * uRelOrd.w, 0.0, 1.0) + 0.20 * clamp((aRel.y - uRelOrd.x) * uRelOrd.y, 0.0, 1.0);
+    float d = min(0.65, 0.60 * ord + 0.05 * aSeed.x);
+    e = quart(clamp((uM - d) / 0.35, 0.0, 1.0));
+    vec2 mid = 0.5 * (a + b), dv = b - a; float Lp = max(length(dv), 1.0);
+    vec2 perp = vec2(-dv.y, dv.x) / Lp; if (perp.y > 0.0) perp = -perp;
+    vec2 C = mid + perp * min(64.0, Lp * (0.05 + 0.05 * aSeed.y));
+    float ie = 1.0 - e, s = sin(PI * e);
+    vec2 px = ie * ie * a + 2.0 * ie * e * C + e * e * b;
+    px += 5.0 * s * s * curl(vec3(px / 220.0, aSeed.z * 10.0)).xy;
+    int iR = int(aRel.z + 0.5);
+    float depth = -vp.z;
+    float s3 = uSz[iF] * uSizeScale * clamp(uPoseR / depth, 0.6, 1.8) * sizeJ;
+    float mixC = smoothstep(0.35, 0.65, e);
+    vCol = mix(roleColor(iF, c1F, c2F), roleColor(iR, 1.0, 1.0), mixC);
+    vSnow = mix(uSn[iF], uSn[iR], mixC);
+    vSize = mix(s3, uSz[iR] * uRelSize, e) * (1.0 + 0.3 * s);
+    vFog = mix(clamp((depth - (uPoseR - 2.0)) / 5.5, 0.0, 1.0) * 0.65, 0.0, e);
+    vA = uFade;
+    gl_Position = vec4(px.x / uView.x * 2.0 - 1.0, 1.0 - px.y / uView.y * 2.0, mix(c3.z / c3.w, 0.0, e), 1.0);
+    gl_PointSize = vSize + 1.0;
+    return;
+  }
+  vec3 P = pF;
+  if (uSeg >= 1) {
+    // stagger spread 0.65 against a 0.35 flight: at m 0.5 about a quarter fly, a third have landed and a third are
+    // still home, so the old form and the new one both stand in every in-between frame
+    float ord = clamp((dot(pT, uOrdAxis) - uOrd.x) * uOrd.y, 0.0, 1.0);
+    float d = min(0.65, 0.60 * ord + 0.05 * aSeed.x);
+    e = quart(clamp((uM - d) / 0.35, 0.0, 1.0));
+    if (e >= 1.0) P = pT;
+    else if (e > 0.0) {
+      vec3 mid = 0.5 * (pF + pT);
+      float Ld = clamp(length(pT - pF), 0.6, 6.0);
+      vec3 dir = normalize(sd + 0.6 * normalize(cameraPosition - mid) + 0.3 * uCamRight);
+      float bow = min(0.6, (0.06 + 0.10 * aSeed.y) * Ld) * (aSeed.y > 0.98 ? 1.5 : 1.0);   // 2 percent fly a little wider
+      vec3 C = mid + dir * bow;
+      float ie = 1.0 - e, s = sin(PI * e);
+      P = ie * ie * pF + 2.0 * ie * e * C + e * e * pT;
+      // particles bound for a line (colonnade lines, trace, crease, front edge) travel clean
+      float cs = (iT == 3 || iT == 9 || iT == 10 || iT == 12) ? 0.0 : 0.12;
+      P += cs * s * s * curl(0.42 * P + aSeed.z * 10.0);
+    }
+  }
+  P += drift;
+  float mixC = smoothstep(0.35, 0.65, e);
+  vCol = mix(roleColor(iF, c1F, c2F), roleColor(iT, c1T, c2T), mixC);
+  vSnow = mix(uSn[iF], uSn[iT], mixC);
+  vec4 vp = viewMatrix * vec4(P, 1.0);
+  vp.z = min(vp.z, -4.0);                // never closer than 4 units: nothing crosses the near plane
+  float depth = -vp.z;
+  vec4 clip = projectionMatrix * vp;
+  clip.xy += uShift * clip.w;            // lens shift
+  vSize = mix(uSz[iF], uSz[iT], e) * uSizeScale * clamp(uPoseR / depth, 0.6, 1.8) * (1.0 + 0.3 * sin(PI * e)) * sizeJ;
+  vFog = clamp((depth - (uPoseR - 2.0)) / 5.5, 0.0, 1.0) * 0.65;
+  vA = alpha * uFade;
+  gl_Position = clip;
+  gl_PointSize = vSize + 1.0;
+}`;
+const FRAG = /* glsl */`
+precision highp float;
+uniform float uSeamY; uniform vec3 uBg; uniform vec3 uSnowBg;
+in vec3 vCol; in vec3 vSnow; in float vA; in float vFog; in float vSize;
+out vec4 fragColor;
+void main() {
+  float rpx = length(gl_PointCoord * 2.0 - 1.0) * (vSize + 1.0) * 0.5;
+  float a = clamp(vSize * 0.5 - rpx + 0.5, 0.0, 1.0) * vA;
+  if (a < 0.02) discard;
+  // the seam: below the stage's bottom edge every fragment takes its snow ink
+  vec3 c = gl_FragCoord.y < uSeamY ? mix(vSnow, uSnowBg, vFog * 0.77) : mix(vCol, uBg, vFog);
+  fragColor = vec4(c * a, a);
+}`;
+const mat = new THREE.RawShaderMaterial({
+  glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: U,
+  transparent: true, depthTest: true, depthWrite: true,
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+});
+const points = new THREE.Points(geo, mat);
+points.frustumCulled = false;
+const scene = new THREE.Scene();
+scene.add(points);
+
+// ================================================================ RELEASE targets, measured from the DOM
+// Targets are built for the DRAWN count (a phone's 8,192 land on clean lattices too); the pour lands on the whole
+// index (rule, the six tabs, the outlines and covers of the cards in view); the cover lattice is one clean grid at a
+// shared pitch with every site taken (extra particles stack invisibly).
+const REL = { yMin: 0, yR: 1, xMin: 0, xR: 1 };
+let PAIR_SRC = null;
+function measureRelease() {
+  const secTop = $('#exhibits').getBoundingClientRect().top;
+  const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top - secTop, w: r.width, h: r.height }; };
+  const clipY = L.relH;                                         // visible bottom (section coords) at r = 1
+  const cards = PHONE ? [cardA] : [cardA, cardB];
+  const outl = [], covers = [], tabs = [];
+  for (const c of cards) {
+    const b = box(c), y1 = Math.min(b.y + b.h, clipY);
+    outl.push([b.x, b.y, b.x + b.w, b.y], [b.x + b.w, b.y, b.x + b.w, y1], [b.x, b.y, b.x, y1]);
+    if (b.y + b.h <= clipY) outl.push([b.x, b.y + b.h, b.x + b.w, b.y + b.h]);
+    const cv = box(c.querySelector('[data-cover]')), cy1 = Math.min(cv.y + cv.h, clipY);
+    if (cy1 - cv.y > 12) covers.push({ x: cv.x, y: cv.y, w: cv.w, h: cy1 - cv.y });
+  }
+  for (const li of document.querySelectorAll('.ex-tabs li')) {
+    const b = box(li); if (b.w < 1) continue;                   // phones hide the tabs
+    tabs.push([b.x, b.y, b.x + b.w, b.y], [b.x + b.w, b.y, b.x + b.w, b.y + b.h], [b.x + b.w, b.y + b.h, b.x, b.y + b.h], [b.x, b.y + b.h, b.x, b.y]);
+  }
+  const rule = box($('[data-ex-rule]'));
+  const n = DRAWN;
+  let [nOut, nCov, nRule, nTabs] = alloc(n, RELEASE_SHARES);
+  if (!tabs.length) { nOut += nTabs; nTabs = 0; }
+  if (!covers.length) { nOut += nCov; nCov = 0; }
+  // one pitch for every cover, at least 6 px, raised until the sites fit the share
+  let area = 0; for (const c of covers) area += c.w * c.h;
+  let pitch = Math.max(6, Math.floor(Math.sqrt(area / Math.max(1, nCov)))), sites = [];
+  for (;;) {
+    sites = [];
+    for (const c of covers) {
+      const nx = Math.floor((c.w - 6) / pitch) + 1, ny = Math.floor((c.h - 6) / pitch) + 1;
+      const ox = c.x + (c.w - (nx - 1) * pitch) / 2, oy = c.y + 3;
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) sites.push(ox + i * pitch, oy + j * pitch);
+    }
+    if (sites.length / 2 <= nCov || !covers.length) break;
+    pitch++;
+  }
+  const tgt = new Float32Array(n * 3);
+  let k = 0;
+  const along = (segs, count, role, jw) => {      // evenly by length, seeded jitter across the line
+    const lens = segs.map((s) => Math.hypot(s[2] - s[0], s[3] - s[1])), total = lens.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < count; i++, k++) {
+      let d = ((i + 0.5) / count) * total, q = 0;
+      while (q < lens.length - 1 && d > lens[q]) { d -= lens[q]; q++; }
+      const s = segs[q], len = lens[q] || 1, f = d / len, j = SEC.jit[k] * jw;
+      tgt[k * 3] = s[0] + (s[2] - s[0]) * f - ((s[3] - s[1]) / len) * j;
+      tgt[k * 3 + 1] = s[1] + (s[3] - s[1]) * f + ((s[2] - s[0]) / len) * j;
+      tgt[k * 3 + 2] = role;
+    }
+  };
+  along(outl, nOut, 13, 1.0);
+  along(tabs, nTabs, 13, 0.6);
+  along([[rule.x, rule.y + 0.5, rule.x + rule.w, rule.y + 0.5]], nRule, 15, 0.8);
+  const ns = sites.length / 2;
+  for (let i = 0; i < nCov; i++, k++) {
+    const s = Math.min(ns - 1, Math.floor(((i + 0.5) / nCov) * ns));
+    tgt[k * 3] = sites[s * 2]; tgt[k * 3 + 1] = sites[s * 2 + 1]; tgt[k * 3 + 2] = 14;
+  }
+  // banded pairing in columns: targets by screen x into 128 bands, by y inside a band; the drawn particles by field
+  // x into the same bands, by depth inside a band. Each slice of the field pours into one column of the index.
+  const banded = (keyA, keyB) => {
+    const o = Array.from({ length: n }, (_, i) => i).sort((a, b) => keyA(a) - keyA(b) || a - b);
+    const band = Math.max(1, Math.round(n / 128));
+    for (let b0 = 0; b0 < n; b0 += band) {
+      const sub = o.slice(b0, b0 + band).sort((a, c) => keyB(a) - keyB(c) || a - c);
+      for (let q = 0; q < sub.length; q++) o[b0 + q] = sub[q];
+    }
+    return o;
+  };
+  const ti = banded((e) => tgt[e * 3], (e) => tgt[e * 3 + 1]);
+  const pi = PAIR_SRC || (PAIR_SRC = banded((i) => SEC.field[i * 4], (i) => SEC.field[i * 4 + 2]));   // layout-free: sorted once
+  let yMin = Infinity, yMax = -Infinity, xMin = Infinity, xMax = -Infinity;
+  for (let q = 0; q < n; q++) {
+    const i = pi[q], e = ti[q];
+    relBuf[i * 3] = tgt[e * 3]; relBuf[i * 3 + 1] = tgt[e * 3 + 1]; relBuf[i * 3 + 2] = tgt[e * 3 + 2];
+    yMin = Math.min(yMin, tgt[e * 3 + 1]); yMax = Math.max(yMax, tgt[e * 3 + 1]); xMin = Math.min(xMin, tgt[e * 3]); xMax = Math.max(xMax, tgt[e * 3]);
+  }
+  relAttr.needsUpdate = true;
+  Object.assign(REL, { yMin, yR: 1 / Math.max(1, yMax - yMin), xMin, xR: 1 / Math.max(1, xMax - xMin), pitch, sites: ns, counts: [nOut, nCov, nRule, nTabs] });
+}
+
+// ================================================================ ONE FRAME: a pure function of (intro time, scroll, ambient time)
+const target = new THREE.Vector3(), tagV = new THREE.Vector3();
+const DEG = Math.PI / 180;
+function cameraPose(introT, u, r, ambT, amb) {
+  let az = 0, el = 0, rr = POSE.lock, tx = 0;
+  const ci = E.quart(seg(introT, 0.20, 1.45));                                  // intro: start pose to the lock
+  az += -28 * (1 - ci); el += 14 * (1 - ci); rr += (POSE.start - POSE.lock) * (1 - ci);
+  const brk = E.enter(seg(u, 0, 0.05));                                         // the facet break: the mark opens into 3D
+  rr += -0.02 * POSE.lock * E.sine(seg(introT, 1.45, 2.60)) * (1 - brk);       // the 2 percent breath after the lock
+  az += -6 * brk; el += 2 * brk;
+  // each camera move ends 0.02 u after its particle window; holds drift on sine
+  const m1 = E.quart(seg(u, 0.02, 0.19)); az += -18 * m1; el += 10 * m1; rr += (POSE.form[0] - POSE.lock) * m1;
+  const h1 = E.sine(seg(u, 0.19, 0.42)); az += 4 * h1; rr += (POSE.form[1] - POSE.form[0]) * h1;
+  const m2 = E.quart(seg(u, 0.42, 0.57)); az += 48 * m2; el += 14 * m2; rr += (POSE.field[0] - POSE.form[1]) * m2; tx += POSE.tx * m2;
+  const h2 = E.sine(seg(u, 0.57, 1)); az += 6 * h2; rr += (POSE.field[1] - POSE.field[0]) * h2;
+  az += 6 * r;
+  az += amb * 1.2 * Math.sin((2 * Math.PI * ambT) / 14); el += amb * 0.6 * Math.sin((2 * Math.PI * ambT) / 11);
+  return { az: az * DEG, el: Math.min(38, el) * DEG, r: rr, tx };
+}
+
+function drawFrame(introT, sceneScroll, domScroll, ambT, amb, handoffT) {
+  const P = L.P;
+  const u = clamp(sceneScroll / P), r = clamp((sceneScroll - P) / L.relH);
+  // ---- segment and window progress
+  let segI = 0, m = 0;
+  if (r > 0) { segI = 3; m = seg(r, WIN.rel[0], WIN.rel[1]); }
+  else if (u >= WIN.m2[0]) { segI = 2; m = seg(u, ...WIN.m2); }
+  else if (u >= WIN.m1[0]) { segI = 1; m = seg(u, ...WIN.m1); }
+  U.uSeg.value = segI; U.uM.value = m;
+  const ord = segI === 1 ? META.order.m1 : META.order.m2;
+  U.uOrdAxis.value.set(...ord.axis); U.uOrd.value.set(ord.min, 1 / (ord.max - ord.min));
+  U.uRelOrd.value.set(REL.yMin, REL.yR, REL.xMin, REL.xR);
+  // ---- camera
+  const cp = cameraPose(introT, u, r, ambT, amb);
+  target.set(cp.tx, 0, 0);
+  camera.position.set(target.x + cp.r * Math.sin(cp.az) * Math.cos(cp.el), target.y + cp.r * Math.sin(cp.el), target.z + cp.r * Math.cos(cp.az) * Math.cos(cp.el));
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+  U.uCamRight.value.setFromMatrixColumn(camera.matrixWorld, 0);
+  U.uPoseR.value = cp.r;
+  U.uIntroT.value = introT; U.uTime.value = ambT; U.uAmb.value = amb;
+  // ---- seam and the index section, from the real scroll (the DOM's own position)
+  const seamCss = L.vh + P - domScroll;
+  U.uSeamY.value = (L.vh - seamCss) * L.pr;
+  U.uSecTop.value = seamCss;
+  // ---- handoff: card faces fill, then the particles fade
+  const fillA = E.enter(seg(handoffT, 0, 0.30)), fillB = E.enter(seg(handoffT, 0.08, 0.38));
+  U.uFade.value = 1 - E.exit(seg(handoffT, 0.12, 0.48));
+  renderer.render(scene, camera);
+
+  // ---- DOM (transforms and opacity only)
+  // intro copy: eyebrow 0.10 s, H1 characters from 0.15 s 25 ms apart over 0.75 s, lead 0.40 s, buttons 0.70 s
+  rise(eyebrow, introT, 0.10, 12); rise(lead, introT, 0.40, 16); rise(ctas, introT, 0.70, 16);
+  for (let i = 0; i < chars.length; i++) { const p = E.expo(seg(introT, 0.15 + 0.025 * i, 0.9 + 0.025 * i)); put(chars[i], 'transform', `translateY(${((1 - p) * 104).toFixed(2)}%)`); }
+  // the poster is first paint only: it hands over to the particle construction circle as the 3D writing starts
+  put(poster, 'opacity', String(1 - E.exit(seg(introT, 0.06, 0.30))));
+  // captions behind line masks (lab and live share the threshold logic; time since a threshold reads at LAB.scroll s per u)
+  const capP = captionState(u);
+  const relOut = E.inExpo(seg(r * LAB.release, 0, 0.24));
+  const last = caps.length - 1;
+  for (let i = 0; i < caps.length; i++) {
+    const pin = capP[i].pin, pout = i === last ? Math.max(capP[i].pout, relOut) : capP[i].pout;
+    const vis = pin > 0 && pout < 1;
+    put(caps[i].el, 'visibility', vis ? 'visible' : 'hidden');
+    if (!vis) continue;
+    for (let j = 0; j < caps[i].parts.length; j++) {
+      const pj = E.expo(clamp(pin * 1.15 - j * 0.12));
+      put(caps[i].parts[j], 'transform', `translateY(${(pout > 0 ? -pout * 105 : (1 - pj) * 105).toFixed(2)}%)`);
+    }
+  }
+  // FIELD figure tags, projected per frame: in with the FIELD caption, out as the release starts
+  const tagA = capP[last].pin * (1 - relOut);
+  for (const t of tags) {
+    if (tagA <= 0.001) { put(t.el, 'opacity', '0'); continue; }
+    tagV.fromArray(t.at).project(camera);
+    const x = ((tagV.x + POSE.shift[0]) * 0.5 + 0.5) * L.vw, y = (0.5 - (tagV.y + POSE.shift[1]) * 0.5) * L.vh;
+    const side = t.key === 't0' || t.key === 'crease' || t.key === 't1';
+    const above = t.key === 'trace';
+    put(t.el, 'opacity', String(tagA));
+    put(t.el, 'transform', side ? (PHONE ? `translate(calc(${x - 10}px - 100%), ${y - 8}px)` : `translate(${x + 8}px, ${y - 8}px)`) : above ? `translate(calc(${x}px - 50%), ${y - 46}px)` : `translate(calc(${x}px - 50%), ${y + 8}px)`);
+  }
+  // cards A and B: faces and covers wait for the particles, then fill (the text is native throughout)
+  for (let k = 0; k < 2; k++) { const f = String(k ? fillB : fillA); for (const el of fills[k]) put(el, 'opacity', f); }
+  const zone = seamCss < 64 ? 'light' : domScroll > P + 1 ? 'solid' : 'dark';
+  if (bar.dataset.zone !== zone) bar.dataset.zone = zone;
+  put(canvas, 'visibility', U.uFade.value <= 0.001 ? 'hidden' : 'visible');
+}
+const CAPS = CAP_AT.map(() => ({ pin: 0, pout: 0 }));
+function captionState(u) {        // preallocated; in over 0.24 to 0.74 s, out over 0.24 s, at the lab rate
+  for (let i = 0; i < CAP_AT.length; i++) {
+    const inS = (u - CAP_AT[i]) * LAB.scroll, outS = i + 1 < CAP_AT.length ? (u - CAP_AT[i + 1]) * LAB.scroll : -1;
+    CAPS[i].pin = seg(inS, 0.24, 0.74); CAPS[i].pout = E.inExpo(seg(outS, 0, 0.24));
+  }
+  return CAPS;
+}
+function put(el, k, v) { const c = el.__s || (el.__s = {}); if (c[k] !== v) { c[k] = v; el.style[k] = v; } }
+function rise(el, introT, at, dy) { const p = E.expo(seg(introT, at, at + 0.75)); put(el, 'opacity', String(p)); put(el, 'transform', `translateY(${((1 - p) * dy).toFixed(2)}px)`); }
+
+function resize() {
+  layout();
+  renderer.setPixelRatio(L.pr);
+  renderer.setSize(L.vw, L.vh, false);
+  camera.aspect = L.vw / L.vh; camera.updateProjectionMatrix();
+  U.uView.value.set(L.vw, L.vh);
+  U.uSizeScale.value = L.pr * Math.sqrt(L.vh / 864) * Math.min(PHONE ? 1.4 : 2, Math.sqrt(32768 / DRAWN));
+  U.uRelSize.value = L.pr * Math.min(PHONE ? 1.4 : 2, Math.sqrt(32768 / DRAWN));
+  measureRelease();
+  window.__facets = { P: L.P, relH: L.relH, release: REL };   // read by QA scripts
+}
+
+// ================================================================ LAB: renderAt(t) under the render contract
+function labState(t) {
+  if (Q.has('u')) return { scroll: clamp(+Q.get('u')) * L.P, t: LAB.intro + clamp(+Q.get('u')) * LAB.scroll };
+  if (Q.has('r')) return { scroll: L.P + clamp(+Q.get('r')) * L.relH, t: LAB.intro + LAB.scroll + clamp(+Q.get('r')) * LAB.release };
+  if (t < LAB.intro) return { scroll: 0, t };
+  if (t < LAB.intro + LAB.scroll) return { scroll: ((t - LAB.intro) / LAB.scroll) * L.P, t };
+  return { scroll: L.P + clamp((t - LAB.intro - LAB.scroll) / LAB.release) * L.relH, t };
+}
+function labFrame(t) {
+  const s = labState(t);
+  window.scrollTo(0, s.scroll);
+  const dom = window.scrollY;                      // what the compositor will show (rounded to device pixels)
+  const r = clamp((s.scroll - L.P) / L.relH);
+  drawFrame(s.t, s.scroll, dom, s.t, E.sine(seg(s.t, 1.6, 3.1)), r >= HAND_AT ? (r - HAND_AT) * LAB.release : -1);
+}
+
+// ================================================================ LIVE: native scroll, render on demand
+function live() {
+  let t0 = null, targetY = scrollY, sceneY = scrollY, vel = 0, last = 0, lastInput = 0, running = false, handoffAt = null, hand = -1;
+  const w = 2 * Math.PI * 3.5;                     // critically damped follower, zeta 1, 3.5 Hz
+  const wake = () => { lastInput = performance.now(); if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick); } };
+  addEventListener('scroll', () => { targetY = scrollY; wake(); }, { passive: true });
+  addEventListener('resize', () => { resize(); wake(); });
+  function tick(now) {
+    if (t0 === null) t0 = now;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const x = sceneY - targetY, ex = Math.exp(-w * dt);
+    const nx = (x + (vel + w * x) * dt) * ex; vel = (vel - w * (vel + w * x) * dt) * ex; sceneY = targetY + nx;
+    const introT = (now - t0) / 1000;
+    const r = clamp((targetY - L.P) / L.relH);
+    if (r >= HAND_AT && handoffAt === null) handoffAt = now;
+    if (r < HAND_AT - 0.08) handoffAt = null;
+    hand = handoffAt === null ? -1 : (now - handoffAt) / 1000;
+    const idle = (now - lastInput) / 1000;
+    const amb = E.sine(seg(introT, 1.6, 3.1)) * (1 - E.sine(seg(idle, AMBIENT.idle, AMBIENT.idle + AMBIENT.settle)));
+    drawFrame(introT, sceneY, scrollY, introT, amb, hand);
+    const settled = Math.abs(nx) < 1e-4 * L.P && Math.abs(vel) < 0.01;
+    const busy = introT < 3.1 || !settled || (hand >= 0 && hand < 0.6) || idle < AMBIENT.idle + AMBIENT.settle;
+    if (busy && !document.hidden) requestAnimationFrame(tick); else running = false;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  wake();
+  // perf harness: sweep the whole lab timeline (0 to 1) in `ms` real milliseconds, record frame intervals and draw cost
+  window.__perfSweep = (ms = 4000) => new Promise((resolve) => {
+    running = true;                                   // own the loop for the sweep
+    const gl = renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    const ints = [], cpu = [], gpu = [], pending = [];
+    let start = null, prev = null;
+    const step = (now) => {
+      if (start === null) { start = now; prev = now; }
+      ints.push(now - prev); prev = now;
+      const f = Math.min(1, (now - start) / ms);
+      const c0 = performance.now();
+      let q = null; if (ext) { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
+      labFrame(f * window.MOTION.duration);
+      if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); pending.push(q); }
+      cpu.push(performance.now() - c0);
+      for (let i = pending.length - 1; i >= 0; i--) { const pq = pending[i]; if (gl.getQueryParameter(pq, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) gpu.push(gl.getQueryParameter(pq, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(pq); pending.splice(i, 1); } }
+      if (f < 1) requestAnimationFrame(step); else { running = false; resolve({ intervals: ints.slice(2), cpu, gpu, timerQuery: !!ext, drawn: DRAWN, pr: L.pr, buffer: [canvas.width, canvas.height] }); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+// ================================================================ boot
+await document.fonts.ready;
+resize();
+if (MODE === 'lab') {
+  addEventListener('resize', () => { resize(); });
+  window.renderAt = (t) => labFrame(t);
+  labFrame(Q.has('t') ? +Q.get('t') : 0);
+  window.__ready = true;
+} else {
+  window.__ready = true;
+  live();
+}
+}   // bootGL
+
+if (REDUCED) { await document.fonts.ready; stillLayout(); }
+else if (typeof WebGL2RenderingContext === 'undefined') { await document.fonts.ready; stillLayout(); }   // no WebGL2: the still
+else await bootGL();
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

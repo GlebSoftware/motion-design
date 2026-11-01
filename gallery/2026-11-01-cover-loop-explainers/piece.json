@@ -1,0 +1,50 @@
+{
+  "title": "Six explainer loops on one draw(t) clock",
+  "slug": "cover-loop-explainers",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "seek",
+  "tags": [
+    "alikhver",
+    "loop",
+    "explainer",
+    "svg",
+    "shared-clock",
+    "data-viz",
+    "dual-mode"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "nextjs"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": null,
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "explainer",
+    "scope": "section",
+    "modules": [
+      "demo",
+      "data-viz"
+    ],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 6,
+  "loop": true,
+  "notes": "Six 16:10 SVG covers, each a seamless 6 s loop of one mechanism, on one rAF clock with hover speed, pause and freeze(t); standalone HTML with the render contract plus drop-in Next.js components.",
+  "scan": {
+    "at": "2026-11-01T18:24:33.112Z",
+    "hits": 0
+  }
+}

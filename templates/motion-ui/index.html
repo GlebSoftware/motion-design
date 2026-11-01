@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interface Motion: Motion (vanilla) template</title>
+<!--
+  Live UI motion with Motion 14.6.0 (motion.dev), no framework. This is NOT a video piece:
+  it runs on the real clock and responds to people. Copy the patterns you need.
+
+  Patterns, each in its own commented block below:
+    1. Load reveal: headline words rise through a mask, 90 ms apart, ease-out-quint.
+    2. Press + hover feedback on buttons: press() scale 0.97 spring, hover() lift. Feedback < 150 ms.
+    3. Magnetic button: follows the pointer up to 14 px on a spring, springs home on leave.
+    4. Scroll progress bar: scroll(animate(...)) scrubs a scaleX animation by page progress.
+    5. Parallax: the hero art moves at 0.4x scroll inside its section.
+    6. In-view reveal: cards stagger in once, 60 ms apart, when 30% visible.
+    7. Count-up on view: a number animates once with tabular numerals.
+    8. Toast: spring in, auto-dismiss, exit 40% shorter than the entrance.
+  Rules it follows:
+    - Only transform and opacity animate on the live path (compositor-friendly).
+    - prefers-reduced-motion: positional motion is skipped, opacity stays (quick fades only).
+    - Entrances ease-out, exits ease-in and shorter, nothing bounces on text or color.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --paper: #F4F2ED; --ink: #141414; --muted: #6F6B64; --line: #E1DDD5; --accent: #E8572A; --card: #FFFFFF;
+          --ui: 'Geist', ui-sans-serif, system-ui, sans-serif; --mono: 'Geist Mono', ui-monospace, monospace; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--ui); }
+  .progress { position: fixed; inset: 0 0 auto 0; height: 3px; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); z-index: 10; }
+  header { position: relative; min-height: 92vh; padding: 14vh 8vw 0; overflow: hidden; }
+  .eyebrow { font: 500 13px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 22px 0 0; font-weight: 700; font-size: clamp(48px, 8vw, 120px); line-height: .95; letter-spacing: -0.045em; max-width: 11ch; }
+  h1 .mask { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .08em; margin-bottom: -.08em; }
+  h1 .w { display: inline-block; }
+  .lede { margin-top: 28px; max-width: 46ch; font-size: 19px; line-height: 1.5; color: var(--muted); }
+  .actions { margin-top: 36px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .btn { font: 600 16px/1 var(--ui); border: 0; border-radius: 999px; padding: 18px 26px; cursor: pointer; }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .art { position: absolute; right: -6vw; top: 12vh; width: 42vw; max-width: 640px; aspect-ratio: 1; border-radius: 50%;
+         background: repeating-radial-gradient(circle at 50% 50%, var(--ink) 0 2px, transparent 2px 22px); opacity: .12; pointer-events: none; }
+  section { padding: 12vh 8vw; border-top: 1px solid var(--line); }
+  h2 { margin: 0 0 40px; font-size: clamp(30px, 4vw, 52px); letter-spacing: -0.03em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .card { background: var(--card); border-radius: 22px; padding: 28px; min-height: 190px; box-shadow: 0 1px 0 var(--line); }
+  .card b { display: block; font-size: 20px; margin: 18px 0 8px; }
+  .card p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .card i { display: block; width: 34px; height: 34px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .stat { font-size: clamp(64px, 10vw, 140px); font-weight: 700; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+  .stat small { display: block; font: 500 13px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-top: 10px; }
+  .toast { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 16px 22px;
+           border-radius: 16px; display: flex; gap: 12px; align-items: center; font-weight: 500; opacity: 0; pointer-events: none; }
+  .toast i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  footer { padding: 10vh 8vw; color: var(--muted); font: 500 13px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div class="progress"></div>
+<header>
+  <div class="art"></div>
+  <div class="eyebrow">Motion library · live UI</div>
+  <h1 data-words>Interfaces that answer back.</h1>
+  <p class="lede">Every pattern here is a few lines of Motion: springs for things people touch, eased tweens for things that arrive, and nothing that moves without a reason.</p>
+  <div class="actions">
+    <button class="btn primary magnetic" data-press>Show a toast</button>
+    <button class="btn ghost" data-press>Secondary</button>
+  </div>
+</header>
+<section>
+  <h2>Reveal once, in order</h2>
+  <div class="grid">
+    <div class="card" data-reveal><i></i><b>Springs for touch</b><p>Press, drag and hover use springs so they can be interrupted mid-flight.</p></div>
+    <div class="card" data-reveal><i></i><b>Tweens for arrivals</b><p>Entrances ease out; exits ease in and take 40% less time.</p></div>
+    <div class="card" data-reveal><i></i><b>Transform and opacity</b><p>The only properties on the live path, so the compositor does the work.</p></div>
+    <div class="card" data-reveal><i></i><b>Respect the setting</b><p>Reduced motion keeps fades and drops travel.</p></div>
+  </div>
+</section>
+<section>
+  <div class="stat"><span data-count="248">0</span><small>pieces kept in the library</small></div>
+</section>
+<footer>End of page</footer>
+<div class="toast" role="status"><i></i><span>Saved to the gallery</span></div>
+
+<script type="module">
+import { animate, scroll, inView, hover, press, stagger } from 'https://cdn.jsdelivr.net/npm/motion@14.6.0/+esm';
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = { enter: [0.22, 1, 0.36, 1], exit: [0.7, 0, 0.84, 0] };
+const TOUCH = { type: 'spring', visualDuration: 0.25, bounce: 0.2 };   // press/hover feedback
+const travel = (px) => (reduce ? 0 : px);                              // reduced motion: no positional travel
+
+// 1. Load reveal: words rise through a mask
+const h1 = document.querySelector('[data-words]');
+h1.innerHTML = h1.textContent.split(' ').map((w) => `<span class="mask"><span class="w">${w}</span></span>`).join(' ');
+animate('h1 .w', { y: [reduce ? '0%' : '105%', '0%'], opacity: [0, 1] },
+  { duration: reduce ? 0.2 : 0.8, ease: EASE.enter, delay: stagger(0.09, { startDelay: 0.1 }) });
+animate('.lede, .actions', { opacity: [0, 1], y: [travel(12), 0] }, { duration: 0.6, ease: EASE.enter, delay: stagger(0.08, { startDelay: 0.45 }) });
+
+// 2. Press + hover feedback (press() also makes Enter work for keyboard users)
+press('[data-press]', (el) => {
+  animate(el, { scale: 0.97 }, TOUCH);
+  return () => animate(el, { scale: 1 }, TOUCH);
+});
+hover('.btn.ghost', (el) => {
+  animate(el, { y: travel(-2) }, TOUCH);
+  return () => animate(el, { y: 0 }, TOUCH);
+});
+
+// 3. Magnetic button: follows the pointer up to 14 px, springs home
+if (!reduce) for (const el of document.querySelectorAll('.magnetic')) {
+  const pull = 14;
+  el.addEventListener('pointermove', (e) => {
+    const r = el.getBoundingClientRect();
+    const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    animate(el, { x: dx * pull, y: dy * pull * 0.6 }, { type: 'spring', visualDuration: 0.3, bounce: 0.3 });
+  });
+  el.addEventListener('pointerleave', () => animate(el, { x: 0, y: 0 }, { type: 'spring', visualDuration: 0.45, bounce: 0.35 }));
+}
+
+// 4. Scroll progress: scrub an animation by page scroll (linear: it is a progress bar)
+scroll(animate('.progress', { scaleX: [0, 1] }, { ease: 'linear' }));
+
+// 5. Parallax: the art drifts at 0.4x while its section scrolls past
+if (!reduce) scroll(animate('.art', { y: [0, 220] }, { ease: 'linear' }), { target: document.querySelector('header'), offset: ['start start', 'end start'] });
+
+// 6. In-view reveal: once, staggered, when 30% visible
+inView('.grid', (grid) => {
+  animate(grid.querySelectorAll('[data-reveal]'), { opacity: [0, 1], y: [travel(24), 0] },
+    { duration: 0.7, ease: EASE.enter, delay: stagger(0.06) });
+}, { amount: 0.3 });
+
+// 7. Count-up on view, once
+inView('[data-count]', (el) => {
+  const to = Number(el.dataset.count);
+  animate(0, to, { duration: reduce ? 0 : 1.4, ease: EASE.enter, onUpdate: (v) => { el.textContent = Math.round(v); } });
+}, { amount: 0.6 });
+
+// 8. Toast: spring in, hold, ease-in out 40% faster
+const toast = document.querySelector('.toast');
+let hideTimer;
+document.querySelector('.magnetic').addEventListener('click', () => {
+  clearTimeout(hideTimer);
+  animate(toast, { opacity: 1, y: [travel(24), 0], x: '-50%' }, { y: { type: 'spring', visualDuration: 0.4, bounce: 0.25 }, opacity: { duration: 0.15 } });
+  hideTimer = setTimeout(() => animate(toast, { opacity: 0, y: travel(12) }, { duration: 0.24, ease: EASE.exit }), 2200);
+});
+</script>
+</body>
+</html>

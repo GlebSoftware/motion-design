@@ -1,0 +1,51 @@
+{
+  "title": "Survey loader mark sting",
+  "slug": "survey-loader-mark-sting",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "css",
+  "tags": [
+    "alikhver",
+    "loader",
+    "logo-sting",
+    "svg",
+    "css-3d",
+    "waapi",
+    "contours",
+    "monogram",
+    "nextjs"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "src"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": "stills-sheet.jpg",
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "sting",
+    "scope": "effect",
+    "modules": [
+      "loader"
+    ],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 1.6,
+  "loop": false,
+  "notes": "A first-visit loader with every guard (1.4 s cap, skip on input, no-JS curtain, real progress, once per session) that resolves into a monogram on the hero's own pixels; the same clock at 2.4x is a 4 s logo sting.",
+  "scan": {
+    "at": "2026-11-01T18:20:07.863Z",
+    "hits": 0
+  }
+}

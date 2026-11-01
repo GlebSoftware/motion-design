@@ -1,0 +1,48 @@
+/*
+  The tokens TerrainTrack and StoryCounter read, for a Tailwind 4 project that does not have them yet.
+  Import once from the app's global stylesheet, after `@import "tailwindcss";`. Semantic variables flip
+  per zone: :root is the light theme, [data-theme="dark"] (or a .theater section) the dark one.
+  Values from alikhver.com's globals.css. Fonts: map --font-display to Geist (next/font/google, weight
+  700) and --font-mono to JetBrains Mono; both are OFL.
+*/
+:root {
+  --bg: #f7f9fb;
+  --ink: #16283b;
+  --muted: #46607a;
+  --line: #d8e0e8;
+  --accent: #0f766e;
+}
+
+.theater,
+[data-theme="dark"] {
+  --bg: #0b1b2e;
+  --ink: #e8eef4;
+  --muted: #9fb3c8;
+  --line: #1f3a5a;
+  --accent: #5aa3d6;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --font-display: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+}
+
+@theme {
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  /* Mirror of src/lib/motion.ts EASE: the stakes' CSS transitions read these two. */
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-expo: cubic-bezier(0.7, 0, 0.84, 0);
+}
+
+@layer base {
+  .tabular,
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}

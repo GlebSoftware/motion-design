@@ -1,0 +1,65 @@
+/*
+  Page transition styles (PageTransition.tsx). Z scale for fixed layers: a top bar 60, the transition
+  panel 90; anything that must stay usable over it (a skip link, a custom cursor) sits above 90.
+*/
+
+/* A decorative layer that bleeds past an edge (contour fields) must never widen the layout viewport.
+   `clip` makes no scroll container, so sticky elements inside still pin. */
+[data-pt-content] {
+  overflow-x: clip;
+}
+
+/* ---------- View Transitions reveal ----------
+   Names exist only while a page reveal runs, so another view transition on the page (a theme switch
+   that wants the whole page in one root snapshot) never sees them. Mark a fixed top bar with
+   data-topbar so it stays out of the root snapshot. */
+html.pt-vt [data-topbar] {
+  view-transition-name: pt-bar;
+}
+html.pt-vt-old [data-pt-panel] {
+  view-transition-name: pt-panel;
+}
+html.pt-vt-old [data-pt-edge] {
+  view-transition-name: pt-edge;
+}
+/* Shared-element handoff: the panel letter flies into the destination header letter
+   when that page marks its letter with data-vt="exhibit-letter". */
+html.pt-vt-old.pt-vt-morph [data-pt-letter] {
+  view-transition-name: pt-letter;
+}
+html.pt-vt-new.pt-vt-morph [data-vt="exhibit-letter"] {
+  view-transition-name: pt-letter;
+}
+
+html.pt-vt::view-transition-group(pt-bar),
+html.pt-vt::view-transition-group(pt-panel),
+html.pt-vt::view-transition-group(pt-edge),
+html.pt-vt::view-transition-new(pt-bar),
+html.pt-vt::view-transition-old(pt-panel),
+html.pt-vt::view-transition-old(pt-edge) {
+  animation: none;
+}
+html.pt-vt::view-transition-old(pt-bar) {
+  animation: none;
+  opacity: 0;
+}
+/* The curtain's group clips its image: group and image counter-translate into a compositor wipe. */
+html.pt-vt::view-transition-group(pt-panel) {
+  overflow: clip;
+}
+/* While the incoming page rises 12 px, the gap it leaves shows the color under its top edge,
+   never the blank outgoing page. */
+html.pt-vt::view-transition {
+  background: var(--pt-under, transparent);
+}
+html.pt-vt::view-transition-old(root) {
+  opacity: 0;
+}
+/* The letter handoff rides the camera curve (quart) and lands with the wipe: 0.45 s
+   (the wipe's 50 ms delay plus its 0.4 s travel). */
+html.pt-vt::view-transition-group(pt-letter),
+html.pt-vt::view-transition-old(pt-letter),
+html.pt-vt::view-transition-new(pt-letter) {
+  animation-duration: 450ms;
+  animation-timing-function: cubic-bezier(0.76, 0, 0.24, 1);
+}

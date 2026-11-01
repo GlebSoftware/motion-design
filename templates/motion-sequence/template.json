@@ -1,0 +1,11 @@
+{
+  "title": "Launch Title (Motion sequence)",
+  "slug": "motion-sequence",
+  "order": 5,
+  "engine": "motion",
+  "kind": "video",
+  "width": 1920, "height": 1080, "fps": 30, "duration": 6, "loop": false,
+  "description": "A launch title card built as one Motion animate() timeline: letter and word stagger, SVG underline draw, a dot that arcs in as the period, spring chips, a counter function segment, a breathing hold. Frame-exact via manual timing + processFrame.",
+  "teaches": ["Motion sequences (at, labels, stagger)", "useManualTiming + processFrame seeking", "per-value transitions", "pathLength line drawing", "function segments for counters/canvas", "measuring layout before building the timeline"],
+  "tags": ["typography", "launch", "title", "16:9", "motion"]
+}

@@ -1,0 +1,48 @@
+{
+  "title": "Facets particle morph",
+  "slug": "facets-particle-morph",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "three",
+  "tags": [
+    "alikhver",
+    "particles",
+    "webgl",
+    "morph",
+    "scroll-scene",
+    "3d-hero",
+    "dual-mode",
+    "monogram",
+    "nextjs"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "nextjs"
+  ],
+  "poster": "poster.jpg",
+  "contact": null,
+  "stills": null,
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "short-animation",
+    "scope": "section",
+    "modules": [
+      "3d-hero",
+      "scroll-scene",
+      "load-intro"
+    ],
+    "status": "saved"
+  },
+  "notes": "One sculpture of 32,768 points writes a monogram in 3D, re-forms on native scroll into a colonnade and a field, and pours into the card index; one drawFrame serves the live page and a 14.1 s film (?cut=film). The poster is the site's own still of the mark; the GPU sheet waits for a heavy slot.",
+  "scan": {
+    "at": "2026-11-01T19:31:27.343Z",
+    "hits": 0
+  }
+}

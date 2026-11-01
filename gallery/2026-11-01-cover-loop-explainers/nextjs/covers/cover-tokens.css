@@ -1,0 +1,36 @@
+/*
+  Theater tokens and the SVG color utilities the covers use. The source site generated these utilities from its
+  Tailwind v4 theme (--color-bg, --color-glow and friends, with .theater flipping the semantic variables). This file
+  is the same thing in plain CSS for a project without that theme: import it once (app/layout.tsx or globals.css).
+  In a Tailwind v4 project, map the same names in @theme instead and delete this file, so the two never disagree.
+*/
+.theater {
+  --bg: #0b1b2e;
+  --surface: #10243e;
+  --ink: #e8eef4;
+  --muted: #9fb3c8;
+  --line: #1f3a5a;
+  --accent: #5aa3d6;
+  --glow: #2e86c1;
+  --viz-gray-1: #94a3b8;
+  --viz-gray-2: #cbd5e1;
+  --radius-chip: 6px;
+  color-scheme: dark;
+}
+
+.fill-bg { fill: var(--bg); }
+.stroke-bg { stroke: var(--bg); }
+.fill-surface { fill: var(--surface); }
+.fill-ink { fill: var(--ink); }
+.stroke-ink { stroke: var(--ink); }
+.fill-muted { fill: var(--muted); }
+.stroke-muted { stroke: var(--muted); }
+.fill-line { fill: var(--line); }
+.stroke-line { stroke: var(--line); }
+.stroke-accent { stroke: var(--accent); }
+.fill-glow { fill: var(--glow); }
+.stroke-glow { stroke: var(--glow); }
+.stroke-viz-gray-1 { stroke: var(--viz-gray-1); }
+.stroke-viz-gray-2 { stroke: var(--viz-gray-2); }
+.fill-viz-gray-2 { fill: var(--viz-gray-2); }
+.font-mono { font-family: var(--font-mono, ui-monospace, monospace); }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>motion/react templates: demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --paper: #F4F2ED; --ink: #141414; --muted: #6F6B64; --line: #E1DDD5; --accent: #E8572A; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: 'Geist', system-ui, sans-serif; }
+  nav { position: sticky; top: 3px; z-index: 20; display: flex; gap: 8px; padding: 16px 8vw; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(8px); }
+  nav button { font: 500 14px 'Geist'; border: 0; background: transparent; padding: 10px 14px; border-radius: 999px; cursor: pointer; color: var(--muted); }
+  nav button.on { background: var(--ink); color: #fff; }
+  header { padding: 12vh 8vw 10vh; }
+  .eyebrow { font: 500 13px/1 'Geist Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: clamp(44px, 7vw, 104px); line-height: .96; letter-spacing: -0.045em; margin: 18px 0 36px; max-width: 12ch; }
+  h2 { font-size: clamp(26px, 3.4vw, 44px); letter-spacing: -0.03em; margin: 0 0 32px; }
+  section { padding: 10vh 8vw; border-top: 1px solid var(--line); }
+  .btn { font: 600 16px 'Geist'; background: var(--ink); color: #fff; border: 0; border-radius: 999px; padding: 18px 26px; cursor: pointer; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .card { text-align: left; background: #fff; border: 0; border-radius: 22px; padding: 28px; min-height: 160px; cursor: pointer; font: inherit; color: inherit; }
+  .card b, .detail b { font-size: 22px; display: block; }
+  .scrim { position: fixed; inset: 0; background: #1414144d; z-index: 30; }
+  .detail { position: fixed; left: 50%; top: 50%; width: min(560px, 90vw); margin: -150px 0 0 calc(min(560px, 90vw) / -2); background: #fff; border-radius: 28px; padding: 36px; z-index: 31; }
+  .detail p { color: var(--muted); line-height: 1.55; font-size: 18px; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .list li { background: #fff; border-radius: 18px; padding: 22px 26px; font-size: 20px; font-weight: 600; }
+  .stat span { font-size: clamp(64px, 10vw, 140px); font-weight: 700; letter-spacing: -0.05em; }
+  .stat small { display: block; font: 500 13px/1 'Geist Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .toasts { position: fixed; right: 24px; bottom: 24px; list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; z-index: 40; }
+  .toast { background: var(--ink); color: #fff; padding: 14px 20px; border-radius: 14px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<!-- Built by: node ../../../lab/build-react.mjs (bundles Demo.tsx with React 19 + motion 14.6.0) -->
+<script src="demo.bundle.js"></script>
+</body>
+</html>

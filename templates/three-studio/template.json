@@ -1,0 +1,11 @@
+{
+  "title": "Studio Hop (three.js)",
+  "slug": "three-studio",
+  "order": 4,
+  "engine": "three",
+  "kind": "video",
+  "width": 1080, "height": 1080, "fps": 60, "duration": 6, "loop": true,
+  "description": "Product-shot loop: a satin ceramic cube anticipates, hops a quarter turn on beat, lands with squash and settles, while the studio reflections sweep and the camera never parks.",
+  "teaches": ["three.js r186 importmap", "renderAt for WebGL", "materials as numbers", "studio lighting + room environment", "anticipation/squash/stretch as numbers", "contact shadow", "camera orbit + push on springs"],
+  "tags": ["3d", "product", "loop", "studio"]
+}

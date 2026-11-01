@@ -1,0 +1,51 @@
+{
+  "title": "Page transition letter wipe",
+  "slug": "page-transition-letter-wipe",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "seek",
+  "tags": [
+    "alikhver",
+    "page-transition",
+    "route",
+    "nextjs",
+    "view-transitions",
+    "waapi",
+    "contours",
+    "scene-transition",
+    "svg"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "src"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": "stills-sheet.jpg",
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "short-animation",
+    "scope": "effect",
+    "modules": [
+      "transition"
+    ],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 2.1,
+  "loop": false,
+  "notes": "An honest route transition: the outgoing page holds still under a navy panel carrying the destination's letter, the route is pushed only once covered, the hold stays alive with flowing contour rings and a readiness hairline, and the letter flies into the destination header; the same timeline is a 5 s film scene transition.",
+  "scan": {
+    "at": "2026-11-01T18:49:14.311Z",
+    "hits": 0
+  }
+}

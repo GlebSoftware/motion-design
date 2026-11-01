@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page transition letter wipe</title>
+<!--
+  BRIEF
+  GOAL:   a route change that never shows a blank frame: the outgoing page holds still while a navy panel
+          wipes over it carrying the destination's letter (or its route label), the route is pushed only
+          once the panel covers, the hold stays alive while the route loads (rings flow outward, a 2 percent
+          push, a hairline that tracks readiness), then the panel wipes out while the incoming page rises.
+          Warm route about 0.95 s. Also a film scene transition.
+  OUTPUT: one self-contained HTML file, no libraries. Every frame is renderAt(t), a pure function of t.
+          ?cut=site (default) 1920x1080, 60 fps, hold 0.6 s, 2.1 s in all.
+          ?cut=film 1920x1080, 30 fps, hold 1.5 s, 5.0 s in all, larger captions; the page stand-ins keep only
+          their headlines and the caption (7 words per shot at most).
+          &hold=<s> the time the route takes to commit after the cover (0 = a prefetched, warm route; capped
+          at 7.6, where the site falls back to a full page load). &route=label: a non-exhibit route types
+          its label in mono. &morph=0: no letter handoff (the DOM reveal). &aspect=portrait 1080x1920.
+          &reduced=1: the 100 ms crossfade.
+  TIME:   click clock tc (seconds since the click, at T = 0.25 s site, 1.0 s film):
+          0.00 to 0.40 panel wipes in (quart) · 0.06 on rings draw, 30 ms apart, 0.5 s each (quart) ·
+          0.10 to 0.50 letter enters (expo) · 0.40 cover, route pushed · hold: rings flow, push 1.00 to 1.02
+          over 1.2 s (quart), hairline follows readiness (0.08 s lag) · commit C = 0.40 + hold: page rises
+          12 px (0.5 s enter), panel wipes out from C + 0.05 (0.4 s quart), letter flies into the header
+          letter (0.45 s quart).
+  LOOK:   theater navy 0B1B2E, glow 2E86C1, line 1F3A5A, ink E8EEF4, muted 9FB3C8; pages snow F7F9FB,
+          ink 16283B, muted 46607A, line D8E0E8, primary 1B4F7E; hover B45309. Geist 700 for the letter
+          (the site's display face has no license file), Geist 400 to 600 for pages, JetBrains Mono 500.
+  MOTION: expo 0.16,1,0.3,1 (letter, horizon, track) · quart 0.76,0,0.24,1 (wipes, rings, push, fly) ·
+          enter 0.2,0.8,0.2,1 (page rise).
+  BANNED: fading the outgoing page; pushing the route before the cover; a spinner; a hairline that runs
+          ahead of real readiness; a transition over 1.0 s on a warm route; anything but a 100 ms crossfade
+          under reduced motion.
+  QA:     node lab/audit.mjs; node lab/sheet.mjs --t 0.2,0.35,0.45,0.55,0.65,0.8,1.05,1.25,1.35,1.45,1.6,1.9
+
+  SEEK RECIPE (the site's dev hook window.__ptSeek(tc), kept as an alias on the click clock): every element
+  is written from t each frame; the ring field and the readiness hairline are closed-form, so any frame
+  renders on its own in any order.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #05080c; overflow: hidden; }
+  #stage {
+    position: absolute; left: 0; top: 0; overflow: hidden; container: stage / size;
+    --snow: #f7f9fb; --ink: #16283b; --muted: #46607a; --line: #d8e0e8; --primary: #1b4f7e; --hot: #b45309;
+    --navy: #0b1b2e; --t-ink: #e8eef4; --t-muted: #9fb3c8; --t-line: #1f3a5a; --glow: #2e86c1;
+    background: var(--snow);
+    font-family: Geist, system-ui, sans-serif; color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font: 500 12px/18px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
+
+  /* ---------- the pages (sample routes) ---------- */
+  #content { position: absolute; inset: 0; z-index: 1; }
+  .page { position: absolute; inset: 0; visibility: hidden; overflow: hidden; }
+  .page.light { background: var(--snow); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 72px; padding: 0 80px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+  .bar .brand { color: var(--ink); }
+  .bar .nav { display: flex; gap: 40px; font: 500 15px/1 Geist, system-ui, sans-serif; }
+  .bar .nav a { position: relative; color: var(--ink); text-decoration: none; }
+  .bar .nav a.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -8px; height: 1px; background: #0f766e; }
+  .bar .nav a.hot { color: var(--primary); }
+  .intro { position: absolute; left: 80px; top: 168px; }
+  .intro .eyebrow { margin: 0; color: var(--muted); }
+  .intro h1 { margin: 20px 0 0; font: 600 120px/1 Geist, system-ui, sans-serif; letter-spacing: -0.035em; color: var(--ink); }
+  .rows { position: absolute; left: 80px; right: 80px; top: 470px; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
+  .rows li { position: relative; display: grid; grid-template-columns: 96px 1fr auto; align-items: center; height: 118px; border-top: 1px solid var(--line); }
+  .rows .k { color: var(--muted); font-size: 14px; }
+  .rows .name { justify-self: start; font: 500 44px/1 Geist, system-ui, sans-serif; letter-spacing: -0.02em; color: var(--ink); }
+  .rows .p { color: var(--muted); font-size: 13px; text-transform: none; letter-spacing: 0; }
+  .rows li.hot .name { color: var(--primary); }
+  .rows li.hot::after { content: ''; position: absolute; left: 96px; right: 0; bottom: -1px; height: 1px; background: var(--primary); }
+
+  /* the pointer that causes the click: the site's 8 px ring, orange over anything clickable */
+  .cursor { position: absolute; width: 8px; height: 8px; margin: -5.5px 0 0 -5.5px; border: 1.5px solid var(--hot); border-radius: 50%; pointer-events: none; z-index: 3; }
+  .cursor::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: var(--hot); }
+
+  /* destination: an exhibit page whose theater header carries the letter the panel hands off to */
+  /* The page paints navy and the body block paints snow: while the page rises by a fraction of a pixel, the
+     header's top edge blends navy into navy (a snow page under a navy header showed a light hairline). */
+  #pageB { background: var(--navy); }
+  .xhdr { position: absolute; left: 0; right: 0; top: 0; height: 80%; overflow: hidden; }
+  .xbody-ground { position: absolute; left: 0; right: 0; top: 80%; bottom: 0; background: var(--snow); }
+  .xhdr .bar { border-bottom-color: var(--t-line); }
+  .xhdr .bar .brand, .xhdr .bar .nav a { color: var(--t-ink); }
+  .xletter { position: absolute; right: 6cqw; top: 14cqh; display: block; font: 700 56cqh/1 Geist, system-ui, sans-serif; color: transparent; -webkit-text-stroke: 1px rgba(46, 134, 193, 0.55); user-select: none; }
+  .xcopy { position: absolute; left: 80px; top: 200px; width: 760px; }
+  .xcopy .eyebrow { margin: 0; color: var(--t-muted); }
+  .xcopy h1 { margin: 16px 0 0; font: 600 96px/1 Geist, system-ui, sans-serif; letter-spacing: -0.035em; color: var(--t-ink); }
+  .xcopy .lead { margin: 28px 0 0; max-width: 620px; font: 400 22px/32px Geist, system-ui, sans-serif; color: var(--t-muted); }
+  .xbody { position: absolute; left: 80px; right: 80px; top: calc(80% + 56px); }
+  .xbody i { display: block; height: 10px; margin: 0 0 18px; border-radius: 5px; background: var(--line); }
+
+  /* ---------- the panel: an outer mask and a counter-translated inner layer ---------- */
+  .mask { position: absolute; inset: 0; z-index: 3; overflow: hidden; visibility: hidden; }
+  .inner { position: absolute; inset: 0; background: var(--navy); }
+  .rings { position: absolute; left: 50%; top: 50%; width: 100cqmin; height: 100cqmin; transform: translate(-50%, -50%); overflow: visible; }
+  .horizon { position: absolute; left: 18cqw; right: 18cqw; top: 50%; height: 1px; background: var(--t-line); transform-origin: 50% 50%; }
+  .push { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; perspective: 1200px; }
+  .letter { display: block; font: 700 min(64cqh, 96cqw)/1 Geist, system-ui, sans-serif; color: rgba(46, 134, 193, 0.07); -webkit-text-stroke: 1px var(--glow); transform-origin: 50% 55%; user-select: none; }
+  .route { display: flex; font: 500 clamp(48px, 10cqw, 144px)/1 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--t-ink); }
+  .foot { position: absolute; left: 80px; right: 80px; bottom: 48px; }
+  .meter { position: relative; height: 1px; margin-bottom: 12px; }
+  .meter div { position: absolute; inset: 0; transform-origin: 0 50%; }
+  .track { background: var(--t-line); }
+  .fill { background: var(--glow); }
+  .caps { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; color: var(--t-muted); }
+  .caps .path { text-transform: none; letter-spacing: 0; }
+  .edge { position: absolute; top: 0; height: 100%; width: 1px; background: var(--glow); }
+  .edge.in { right: 0; }
+  .edge.out { left: 0; }
+
+  /* the letter handoff (the site runs it through the View Transitions API): old and new images crossfade */
+  .fly { position: absolute; left: 0; top: 0; z-index: 4; display: none; isolation: isolate; pointer-events: none; }
+  .fly span { position: absolute; left: 0; top: 0; display: block; font-family: Geist, system-ui, sans-serif; font-weight: 700; line-height: 1; transform-origin: 0 0; mix-blend-mode: plus-lighter; white-space: nowrap; }
+  .fly .old { color: rgba(46, 134, 193, 0.07); -webkit-text-stroke: 1px var(--glow); }
+  .fly .new { color: transparent; -webkit-text-stroke: 1px rgba(46, 134, 193, 0.55); }
+
+  /* film cut: captions sized for a phone screen; the page stand-ins keep only their headline and the caption
+     (7 words per shot at most), so the bars, eyebrows, lead and row text drop out and rows read as bars */
+  #stage[data-cut="film"] .caps { font-size: 22px; line-height: 30px; }
+  #stage[data-cut="film"] .bar,
+  #stage[data-cut="film"] .intro .eyebrow,
+  #stage[data-cut="film"] .xcopy .lead,
+  #stage[data-cut="film"] .rows .k,
+  #stage[data-cut="film"] .rows .p { visibility: hidden; }
+  #stage[data-cut="film"] .rows .name { width: 420px; height: 14px; border-radius: 7px; color: transparent; background: var(--line); }
+  #stage[data-cut="film"] .rows li:nth-child(2n) .name { width: 340px; }
+  #stage[data-cut="film"] .rows li:nth-child(3n) .name { width: 470px; }
+  #stage[data-cut="film"] .rows li.hot .name { background: color-mix(in oklab, var(--primary) 45%, var(--snow)); }
+  #stage[data-cut="film"] .cursor { width: 22px; height: 22px; margin: -13px 0 0 -13px; border-width: 2px; }
+  #stage[data-cut="film"] .cursor::after { width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; }
+
+  /* portrait (1080x1920) */
+  @container stage (max-aspect-ratio: 3/4) {
+    .bar { padding: 0 48px; }
+    .bar .nav { gap: 28px; }
+    .intro { left: 48px; top: 200px; }
+    .intro h1 { font-size: 112px; }
+    .rows { left: 48px; right: 48px; top: 520px; }
+    .rows li { grid-template-columns: 72px 1fr; height: 140px; }
+    .rows .p { display: none; }
+    .rows li.hot::after { left: 72px; }
+    .xhdr { height: 74%; }
+    .xletter { right: 8cqw; top: 36cqh; font-size: 34cqh; }
+    .xcopy { left: 48px; right: 48px; top: 200px; width: auto; }
+    .xcopy h1 { font-size: 104px; }
+    .xbody { left: 48px; right: 48px; top: calc(74% + 56px); }
+    .xbody-ground { top: 74%; }
+    .foot { left: 48px; right: 48px; bottom: 64px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="content">
+    <!-- route 1: the index (outgoing page) -->
+    <section class="page light" id="pageA">
+      <header class="bar"><span class="brand mono" data-copy="brand"></span><nav class="nav" data-copy="nav"></nav></header>
+      <div class="intro"><p class="eyebrow mono" data-copy="eyebrow"></p><h1 data-copy="title"></h1></div>
+      <ol class="rows" id="rows"></ol>
+    </section>
+    <!-- route 2, letter mode: an exhibit page; its header letter is the handoff target -->
+    <section class="page" id="pageB">
+      <header class="xhdr">
+        <div class="bar"><span class="brand mono" data-copy="brand"></span><nav class="nav" data-copy="nav"></nav></div>
+        <span class="xletter" id="xletter"></span>
+        <div class="xcopy"><p class="eyebrow mono" id="xEyebrow"></p><h1 id="xTitle"></h1><p class="lead" data-copy="lead"></p></div>
+      </header>
+      <div class="xbody-ground"></div>
+      <div class="xbody"><i style="width: 62%"></i><i style="width: 54%"></i><i style="width: 58%"></i></div>
+    </section>
+    <!-- route 2, label mode: a plain route -->
+    <section class="page light" id="pageW">
+      <header class="bar"><span class="brand mono" data-copy="brand"></span><nav class="nav" data-copy="nav"></nav></header>
+      <div class="intro"><p class="eyebrow mono" data-copy="wEyebrow"></p><h1 data-copy="wTitle"></h1></div>
+      <ol class="rows" id="wrows"></ol>
+    </section>
+  </div>
+
+  <div class="mask" id="mask" aria-hidden="true">
+    <div class="inner" id="inner">
+      <svg class="rings" id="rings" viewBox="-50 -50 100 100" fill="none"></svg>
+      <div class="horizon" id="horizon"></div>
+      <div class="push" id="push">
+        <span class="letter" id="letter"></span>
+        <span class="route" id="route"></span>
+      </div>
+      <div class="foot">
+        <div class="meter"><div class="track" id="track"></div><div class="fill" id="fill"></div></div>
+        <div class="caps mono"><span id="caption"></span><span class="path" id="path"></span></div>
+      </div>
+    </div>
+    <div class="edge in" id="edgeIn"></div>
+    <div class="edge out" id="edgeOut"></div>
+  </div>
+
+  <div class="fly" id="fly" aria-hidden="true"><span class="old" id="flyOld"></span><span class="new" id="flyNew"></span></div>
+</div>
+<script>
+(function () {
+  // ---- cut, canvas, route and copy (copy is sample data: on a site it comes from the route table) ----
+  const q = new URLSearchParams(location.search);
+  const CUT = q.get('cut') === 'film' ? 'film' : 'site';
+  const PORTRAIT = q.get('aspect') === 'portrait';
+  const ROUTE = q.get('route') === 'label' ? 'label' : 'letter';
+  const MORPH = ROUTE === 'letter' && q.get('morph') !== '0';
+  const REDUCED = q.get('reduced') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const holdQ = parseFloat(q.get('hold'));
+  const HOLD = Number.isFinite(holdQ) ? Math.min(Math.max(holdQ, 0), 7.6) : (CUT === 'film' ? 1.5 : 0.6);
+  const LEAD = CUT === 'film' ? 1.0 : 0.25;    // the click, on the global clock (film: the headline reads first)
+  const TAIL = CUT === 'film' ? 1.6 : 0.35;    // the incoming page at rest (film: a final hold of 1.5 s or more)
+  const W = PORTRAIT ? 1080 : 1920, H = PORTRAIT ? 1920 : 1080;
+  const T = LEAD;
+
+  const COPY = {
+    brand: 'Sample Studio',
+    nav: ['Work', 'Writing', 'About'],
+    eyebrow: 'Selected work',
+    title: 'Index',
+    lead: 'A sample destination. Its header letter is where the panel letter lands.',
+    wEyebrow: 'Essays',
+    wTitle: 'Writing',
+    essays: ['Sample essay one', 'Sample essay two', 'Sample essay three'],
+  };
+  // The route table (transition.ts on a site): exhibits carry a letter, other routes a label.
+  const ROUTES = {
+    exhibits: [
+      { letter: 'A', slug: 'harbor-ledger', name: 'Harbor ledger' },
+      { letter: 'B', slug: 'field-notes', name: 'Field notes' },
+      { letter: 'C', slug: 'signal-room', name: 'Signal room' },
+      { letter: 'D', slug: 'night-index', name: 'Night index' },
+    ],
+    nav: [{ href: '/work', label: 'Work' }, { href: '/writing', label: 'Writing' }, { href: '/about', label: 'About' }],
+  };
+  const TARGET = ROUTE === 'letter' ? `/work/${ROUTES.exhibits[1].slug}` : '/writing';
+  const letterForPath = (p) => { const m = p.match(/^\/work\/([^/?#]+)/); const ex = m && ROUTES.exhibits.find((e) => e.slug === m[1]); return ex ? ex.letter : null; };
+  const routeLabel = (p) => { const hit = ROUTES.nav.find((n) => p === n.href || p.startsWith(`${n.href}/`)); return hit ? hit.label : 'Home'; };
+  const exhibitCaption = (l) => { const ex = ROUTES.exhibits.find((e) => e.letter === l); return ex ? `Exhibit ${ex.letter} · ${ex.name}` : `Exhibit ${l}`; };
+
+  // ---- tokens (src/lib/motion.ts) ----
+  const EASE = { enter: [0.2, 0.8, 0.2, 1], expo: [0.16, 1, 0.3, 1], quart: [0.76, 0, 0.24, 1] };
+  function easeAt(e, x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    const [x1, y1, x2, y2] = e;
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    let s = x;
+    for (let i = 0; i < 8; i++) {
+      const fx = ((ax * s + bx) * s + cx) * s - x;
+      const dx = (3 * ax * s + 2 * bx) * s + cx;
+      if (Math.abs(fx) < 1e-6 || dx === 0) break;
+      s -= fx / dx;
+    }
+    return ((ay * s + by) * s + cy) * s;
+  }
+  function seeded(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+  // ---- the transition's clock (PageTransition.tsx TL), on the click clock tc ----
+  const TL = {
+    wipeIn: 0.4, letterAt: 0.1, letter: 0.4, ringsAt: 0.06, ring: 0.5, ringStagger: 0.03, coverAt: 0.4,
+    horizon: 0.4, track: 0.5, typeAt: 0.14, rise: 0.5, wipeOutAt: 0.05, wipeOut: 0.4, fly: 0.45,
+    push: { to: 1.02, dur: 1.2 }, crossfade: 0.1,
+  };
+  const FIELD = { n: 8, rIn: 16, rOut: 72, peak: 0.34, unit: 10, step: 0.45, ramp: 0.4, emerge: 0.12, fadeIn: 0.06 };
+  const READY = { perResource: 0.3, cap: 0.9, pushed: 0.1, lag: 0.08, resources: 4, firstAt: 0.16 };
+  const COMMIT = TL.coverAt + HOLD;                 // the route commits; the reveal starts here
+  const END = COMMIT + Math.max(TL.rise, TL.wipeOutAt + TL.wipeOut);
+
+  window.MOTION = {
+    width: W, height: H, fps: CUT === 'film' ? 30 : 60, loop: false,
+    duration: +(T + END + TAIL).toFixed(3),
+    poster: +(T + TL.coverAt + Math.min(HOLD, 0.45)).toFixed(3),
+  };
+  window.__ready = false;
+
+  // ---- contour rings (contours.ts): seeded polar noise, 6 percent amplitude across 5 harmonics ----
+  function contourRing(seed, r, amplitude = 0.06, steps = 120) {
+    const rnd = seeded(seed);
+    const weights = [1, 0.7, 0.5, 0.35, 0.25];
+    const total = weights.reduce((a, b) => a + b, 0);
+    const harmonics = weights.map((w, k) => ({ a: (amplitude * w) / total, k: k + 2, p: rnd() * Math.PI * 2 }));
+    let d = '';
+    for (let j = 0; j <= steps; j++) {
+      const th = (j / steps) * Math.PI * 2;
+      let f = 1;
+      for (const h of harmonics) f += h.a * Math.sin(h.k * th + h.p);
+      d += `${j ? 'L' : 'M'}${(r * f * Math.cos(th)).toFixed(2)} ${(r * f * Math.sin(th)).toFixed(2)}`;
+    }
+    return `${d}Z`;
+  }
+
+  // ---- DOM ----
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), content = $('content'), pageA = $('pageA'), pageB = $('pageB'), pageW = $('pageW');
+  const mask = $('mask'), inner = $('inner'), rings = $('rings'), horizon = $('horizon'), push = $('push');
+  const letter = $('letter'), route = $('route'), track = $('track'), fill = $('fill');
+  const edgeIn = $('edgeIn'), edgeOut = $('edgeOut'), fly = $('fly'), flyOld = $('flyOld'), flyNew = $('flyNew');
+  const xletter = $('xletter');
+  const DEST = ROUTE === 'letter' ? pageB : pageW;
+  const UNDER = ROUTE === 'letter' ? '#0b1b2e' : '#f7f9fb';   // the color under the incoming page's top edge
+  stage.dataset.cut = CUT;
+
+  function fillCopy() {
+    document.querySelectorAll('[data-copy]').forEach((el) => {
+      const k = el.dataset.copy;
+      if (k === 'nav') {
+        el.replaceChildren(...COPY.nav.map((label, i) => {
+          const a = document.createElement('a');
+          a.textContent = label;
+          const page = el.closest('.page');
+          if ((page === pageA || page === pageB) && i === 0) a.className = 'on';
+          if (page === pageW && i === 1) a.className = 'on';
+          if (page === pageA && ROUTE === 'label' && i === 1) { a.classList.add('hot'); a.dataset.target = ''; }
+          return a;
+        }));
+      } else el.textContent = COPY[k];
+    });
+    $('rows').replaceChildren(...ROUTES.exhibits.map((ex, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="k mono"></span><span class="name"></span><span class="p mono"></span>`;
+      li.children[0].textContent = ex.letter;
+      li.children[1].textContent = ex.name;
+      li.children[2].textContent = `/work/${ex.slug}`;
+      if (ROUTE === 'letter' && i === 1) { li.className = 'hot'; li.children[1].dataset.target = ''; }
+      return li;
+    }));
+    $('wrows').replaceChildren(...COPY.essays.map((name, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="k mono"></span><span class="name"></span><span class="p mono"></span>`;
+      li.children[0].textContent = String(i + 1).padStart(2, '0');
+      li.children[1].textContent = name;
+      li.children[2].textContent = '2026';
+      return li;
+    }));
+    // The panel content (fillPanel): the exhibit letter and caption, or the route label typed in mono.
+    const L = letterForPath(TARGET);
+    if (L) {
+      letter.textContent = L;
+      route.style.display = 'none';
+      $('caption').textContent = exhibitCaption(L);
+      $('path').textContent = TARGET;
+      xletter.textContent = L;
+      flyOld.textContent = L;
+      flyNew.textContent = L;
+      const ex = ROUTES.exhibits.find((e) => e.letter === L);
+      $('xEyebrow').textContent = exhibitCaption(L);
+      $('xTitle').textContent = ex.name;
+    } else {
+      letter.style.display = 'none';
+      route.replaceChildren(...Array.from(routeLabel(TARGET)).map((ch) => { const s = document.createElement('span'); s.textContent = ch; return s; }));
+      $('caption').textContent = TARGET;
+      $('path').textContent = '';
+    }
+    // The pointer that causes the click sits on the target link.
+    const target = document.querySelector('[data-target]');
+    if (target) {
+      const c = document.createElement('div');
+      c.className = 'cursor';
+      c.id = 'cursor';
+      target.style.position = 'relative';
+      target.appendChild(c);
+      c.style.left = ROUTE === 'letter' ? '72%' : '58%';
+      c.style.top = '62%';
+    }
+  }
+
+  // Layout boxes in stage px (divided by the preview's scale), measured once before any transform is written.
+  let geo = null;
+  function boxOf(el) {
+    const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / W || 1;
+    return { x: (r.left - s.left) / k, y: (r.top - s.top) / k, w: r.width / k, h: r.height / k };
+  }
+  function measure() {
+    pageB.style.visibility = 'hidden';
+    geo = {
+      old: ROUTE === 'letter' ? boxOf(letter) : null,
+      neu: ROUTE === 'letter' ? boxOf(xletter) : null,
+      f1: parseFloat(getComputedStyle(letter).fontSize),
+      f2: parseFloat(getComputedStyle(xletter).fontSize),
+      unitPx: 100 / Math.min(W, H),   // 1 stage px in ring viewBox units: strokes stay 1 px at every scale
+    };
+    flyOld.style.fontSize = `${geo.f1}px`;
+    flyNew.style.fontSize = `${geo.f2}px`;
+  }
+
+  // ---- the ring field (paintField): draws in, then flows outward while the route is not ready ----
+  let ringEls = [];
+  function buildRings() {
+    const ns = 'http://www.w3.org/2000/svg';
+    ringEls = Array.from({ length: FIELD.n }, (_, i) => {
+      const p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', contourRing(4021 + i * 97, FIELD.unit));
+      p.setAttribute('pathLength', '1');
+      p.setAttribute('stroke', '#2e86c1');
+      p.setAttribute('stroke-dasharray', '1 1');
+      rings.appendChild(p);
+      return p;
+    });
+  }
+  function paintField(tc) {
+    const h = Math.max(0, tc - TL.coverAt);
+    // Accelerate into the flow over the ramp, then one ring spacing per step.
+    const phase = (h < FIELD.ramp ? (h * h) / (2 * FIELD.ramp) : h - FIELD.ramp / 2) / FIELD.step;
+    for (let i = 0; i < ringEls.length; i++) {
+      const p = ringEls[i];
+      const pos = i + phase;
+      const lap = Math.floor(pos / FIELD.n);
+      const u = (pos - lap * FIELD.n) / FIELD.n;
+      const r = FIELD.rIn + u * (FIELD.rOut - FIELD.rIn);
+      const k = r / FIELD.unit;
+      const draw = lap === 0 ? easeAt(EASE.quart, clamp01((tc - TL.ringsAt - i * TL.ringStagger) / TL.ring)) : clamp01(u / FIELD.emerge);
+      const fade = lap === 0 ? 1 : clamp01(u / FIELD.fadeIn);
+      p.setAttribute('transform', `scale(${k.toFixed(4)})`);
+      p.setAttribute('stroke-width', (geo.unitPx / k).toFixed(5));
+      p.setAttribute('stroke-opacity', (FIELD.peak * (1 - u) * fade).toFixed(3));
+      p.style.strokeDashoffset = (1 - draw).toFixed(4);
+    }
+  }
+
+  // ---- readiness (watchReadiness + paintReady), modeled: the demo loads nothing ----
+  // Resources finish at evenly spaced times before the commit; each covers 30 percent of the way to 0.9,
+  // the cover marks 0.1, the commit marks 1. The hairline follows its target with a 0.08 s lag, never ahead.
+  // The follower is closed-form between events, so any frame computes on its own.
+  function readinessAt(tc) {
+    const ev = [{ t: TL.coverAt, kind: 'pushed' }, { t: COMMIT, kind: 'commit' }];
+    const span = COMMIT - READY.firstAt;
+    if (span > 0) for (let k = 0; k < READY.resources; k++) ev.push({ t: READY.firstAt + (k * span) / READY.resources, kind: 'res' });
+    ev.sort((a, b) => a.t - b.t);
+    let target = 0, shown = 0, last = 0;
+    for (const e of ev) {
+      if (e.t > tc) break;
+      shown = target + (shown - target) * Math.exp(-(e.t - last) / READY.lag);
+      last = e.t;
+      if (e.kind === 'res') target = Math.max(target, target + (READY.cap - target) * READY.perResource);
+      else if (e.kind === 'pushed') target = Math.max(target, READY.pushed);
+      else target = 1;
+    }
+    shown = target + (shown - target) * Math.exp(-Math.max(0, tc - last) / READY.lag);
+    return target - shown < 0.002 ? target : shown;
+  }
+
+  const pushAt = (tc) => 1 + (TL.push.to - 1) * easeAt(EASE.quart, clamp01((tc - TL.coverAt) / TL.push.dur));
+  const lerp = (a, b, e) => a + (b - a) * e;
+
+  // ---- renderAt(t): the whole transition as a pure function of t ----
+  function renderAt(t) {
+    if (!geo) return;
+    const tc = t - T;                 // seconds since the click
+    const rt = tc - COMMIT;           // seconds into the reveal
+    const onDest = tc >= (REDUCED ? 0 : COMMIT);
+    pageA.style.visibility = onDest ? 'hidden' : 'visible';
+    DEST.style.visibility = onDest ? 'visible' : 'hidden';
+    stage.style.background = onDest ? UNDER : '#f7f9fb';
+    const cur = $('cursor');
+    if (cur) {
+      // press dip of 15 percent around the click
+      const dip = clamp01(1 - Math.abs(tc) / 0.06);
+      cur.style.transform = `scale(${(1 - 0.15 * dip).toFixed(4)})`;
+    }
+
+    if (REDUCED) {
+      // Reduced motion: the route is pushed at once and the incoming page fades in over 100 ms.
+      content.style.opacity = tc < 0 ? '1' : clamp01(tc / TL.crossfade).toFixed(4);
+      stage.style.background = '#f7f9fb';
+      mask.style.visibility = 'hidden';
+      fly.style.display = 'none';
+      return;
+    }
+
+    // the incoming page rises 12 px, opaque from its first frame
+    content.style.transform = onDest && rt < TL.rise ? `translateY(${(12 * (1 - easeAt(EASE.enter, rt / TL.rise))).toFixed(3)}px)` : 'none';
+
+    const panelOn = tc >= 0 && rt < END - COMMIT;
+    mask.style.visibility = panelOn ? 'visible' : 'hidden';
+    if (!panelOn) { fly.style.display = 'none'; xletter.style.opacity = '1'; return; }
+
+    // the wipe: mask and inner counter-translate, so the panel's content holds still while its edge travels
+    let e;
+    if (rt < 0) {
+      e = easeAt(EASE.quart, clamp01(tc / TL.wipeIn));
+      mask.style.transform = `translateX(${(-100 + 100 * e).toFixed(4)}%)`;
+      inner.style.transform = `translateX(${(100 - 100 * e).toFixed(4)}%)`;
+    } else {
+      e = easeAt(EASE.quart, clamp01((rt - TL.wipeOutAt) / TL.wipeOut));
+      mask.style.transform = `translateX(${(100 * e).toFixed(4)}%)`;
+      inner.style.transform = `translateX(${(-100 * e).toFixed(4)}%)`;
+    }
+    edgeIn.style.opacity = rt < 0 && tc < TL.coverAt ? '1' : '0';
+    edgeOut.style.opacity = rt >= 0 ? '1' : '0';
+
+    // the letter (or the typed route label), the horizon and the hairline track: 100 ms behind the panel
+    const l = easeAt(EASE.expo, clamp01((tc - TL.letterAt) / TL.letter));
+    letter.style.opacity = l.toFixed(4);
+    letter.style.transform = `translateX(${(-0.12 * W * (1 - l)).toFixed(3)}px) rotateY(${(24 * (1 - l)).toFixed(3)}deg)`;
+    letter.style.filter = `blur(${(8 * (1 - l)).toFixed(3)}px)`;
+    Array.from(route.children).forEach((s, i) => { s.style.opacity = tc > TL.typeAt + i / 60 ? '1' : '0'; });
+    push.style.transform = `scale(${pushAt(tc).toFixed(5)})`;
+    horizon.style.transform = `scaleX(${easeAt(EASE.expo, clamp01((tc - TL.letterAt) / TL.horizon)).toFixed(4)})`;
+    track.style.transform = `scaleX(${easeAt(EASE.expo, clamp01((tc - TL.letterAt) / TL.track)).toFixed(4)})`;
+    fill.style.transform = `scaleX(${readinessAt(tc).toFixed(4)})`;
+    paintField(tc);
+
+    // the handoff: the panel letter flies into the destination header letter (450 ms quart), old and new
+    // images crossfading, while the panel wipes out under it
+    if (MORPH && rt >= 0 && rt < TL.fly) {
+      const f = easeAt(EASE.quart, rt / TL.fly);
+      const p = pushAt(COMMIT);
+      const cx = W / 2, cy = H / 2, o = geo.old, n = geo.neu;
+      const from = { x: cx + (o.x - cx) * p, y: cy + (o.y - cy) * p, w: o.w * p };
+      const x = lerp(from.x, n.x, f), y = lerp(from.y, n.y, f), w = lerp(from.w, n.w, f);
+      fly.style.display = 'block';
+      fly.style.transform = `translate(${x.toFixed(3)}px, ${y.toFixed(3)}px)`;
+      flyOld.style.transform = `scale(${(w / o.w).toFixed(5)})`;
+      flyNew.style.transform = `scale(${(w / n.w).toFixed(5)})`;
+      flyOld.style.opacity = (1 - f).toFixed(4);
+      flyNew.style.opacity = f.toFixed(4);
+      letter.style.opacity = '0';
+      xletter.style.opacity = '0';
+    } else {
+      fly.style.display = 'none';
+      xletter.style.opacity = '1';
+      if (MORPH && rt >= 0) letter.style.opacity = '0';
+    }
+  }
+
+  function init() {
+    stage.style.width = `${W}px`;
+    stage.style.height = `${H}px`;
+    fillCopy();
+    buildRings();
+    measure();
+    window.renderAt(0);
+    window.__ready = true;
+  }
+  window.renderAt = renderAt;
+  window.__ptSeek = (tc) => renderAt(T + tc);   // the site's dev hook, on the click clock
+
+  const fonts = document.fonts
+    ? Promise.all([
+        document.fonts.load('700 100px Geist'), document.fonts.load('600 100px Geist'),
+        document.fonts.load('500 20px Geist'), document.fonts.load('400 20px Geist'),
+        document.fonts.load('500 12px "JetBrains Mono"'),
+      ]).catch(() => null)
+    : Promise.resolve();
+  fonts.then(init, init);
+})();
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

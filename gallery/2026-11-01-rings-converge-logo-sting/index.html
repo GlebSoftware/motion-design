@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rings converge logo sting</title>
+<!--
+  BRIEF
+  GOAL:   five survey rings draw around a mark, converge into its outline as it draws itself, then the fill rises
+          from the mark's base to its top and the mark pops once. A complete logo sting; swap MARK.path for any mark.
+  OUTPUT: one self-contained HTML file. GSAP 3.15.0 + DrawSVGPlugin + MorphSVGPlugin (pinned, jsDelivr), the same
+          versions and the same timeline the site component runs (src/components/brand/BrandNote.tsx).
+          ?cut=film (default) 1920x1080, 60 fps, 4.0 s: the mark alone, centered; the timeline ends at 2.39 s and the
+          lockup holds 1.61 s with a 1.000 to 1.012 to 1.000 breath. &aspect=1x1 (1080x1080) or 9x16 (1080x1920).
+          &theme=light: paper ground, deep blue mark.
+          ?cut=note 1920x1080, 60 fps, 2.5 s: the brand note as the site lays it out (tile, sentence, six swatches),
+          drawn at 2x.
+          &reduced=1 (or prefers-reduced-motion): the static twin, the finished mark, no timeline.
+  TIME:   0.00 rings draw (quart 0.9 s, 70 ms apart, innermost first) · 0.20 outline draws (quart 1.1 s) ·
+          0.40 swatches clip in (quint 0.5 s, 50 ms; note cut) · 1.30 rings morph into the outline (quart 0.45 s,
+          30 ms) · 1.50 rings fade (inExpo 0.3 s, 30 ms) · 1.65 fill rises (expo 0.5 s) · 2.15 pop 1.04 (back,
+          0.12 s each way) · 2.39 film hold: breath (sine 0.8 s each way) to 3.99.
+  LOOK:   dark: ground navy 0B1B2E, mark glow 2E86C1 (4.38:1, graphic). light: ground paper F7F9FB, mark deep blue
+          1B4F7E. Note cut: page paper F7F9FB, ink 16283B, muted 46607A, line D8E0E8, tile navy 0B1B2E with line
+          1F3A5A; Inter 400 for copy, JetBrains Mono 500 for hex values. Rings at stroke opacity 0.35 (inner) to
+          0.15 (outer).
+  MOTION: site eases registered as GSAP eases from src/lib/motion.ts: expo 0.16,1,0.3,1 · quint 0.22,1,0.36,1 ·
+          quart 0.76,0,0.24,1 · inExpo 0.7,0,0.84,0 · back 0.34,1.56,0.64,1.
+  BANNED: [client] marks, copy or palette names; glow orbs, bloom or blur on the rings; a second pop; text that moves
+          while it is read.
+  QA:     node lab/audit.mjs <this> --copy --reduced · node lab/sheet.mjs <this> --t ... · --query cut=note
+
+  SEEK SHIM: the site builds the timeline under a ScrollTrigger. Here the same tweens go into one paused
+  timeline (lazy: false, so first renders happen on the seek, never on a later tick), and renderAt(t) = tl.time(t).
+  GSAP renders a timeline from its playhead alone, so any t renders the same pixels in any seek order.
+  Strokes are in box units here: the site's vector-effect non-scaling-stroke makes DrawSVG measure through
+  getScreenCTM, which includes the preview player's CSS scale.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400&family=JetBrains+Mono:wght@500&display=block" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/DrawSVGPlugin.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/MorphSVGPlugin.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #05080c; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; overflow: hidden; background: var(--ground); }
+  #stage[data-theme="dark"] { --ground: #0b1b2e; --mark: #2e86c1; }
+  #stage[data-theme="light"] { --ground: #f7f9fb; --mark: #1b4f7e; }
+  .film-mark { position: absolute; display: block; overflow: visible; }
+
+  /* ---- note cut: BrandNote.tsx's layout and the site's tokens, drawn at 2x ---- */
+  #stage[data-cut="note"] { --ground: #f7f9fb; }
+  .note { position: absolute; left: 50%; top: 50%; width: 720px; transform: translate(-50%, -50%) scale(2);
+          display: grid; grid-template-columns: 160px 1fr; gap: 40px; align-items: center;
+          font: 400 22px/32px Inter, system-ui, sans-serif; color: #16283b; }
+  .note .tile { width: 160px; height: 160px; box-sizing: border-box; display: grid; place-items: center;
+                border-radius: 10px; border: 1px solid #1f3a5a; background: #0b1b2e; }
+  .note .tile svg { width: 120px; height: 120px; overflow: visible; }
+  .note p { margin: 0; }
+  .note ul { margin: 24px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 16px; }
+  .note li { display: flex; align-items: center; gap: 12px; }
+  .note .chip { width: 32px; height: 32px; flex: none; box-sizing: border-box; border-radius: 6px; border: 1px solid #d8e0e8; }
+  .note .name { display: block; font-size: 14px; line-height: 20px; color: #16283b; }
+  .note .hex { display: block; font: 500 11px/16px 'JetBrains Mono', ui-monospace, monospace; color: #46607a; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(function () {
+  // ---- cut, canvas and sample inputs (on a site these arrive as BrandNote props) ----
+  const q = new URLSearchParams(location.search);
+  const CUT = q.get('cut') === 'note' ? 'note' : 'film';
+  const THEME = CUT === 'film' && q.get('theme') === 'light' ? 'light' : 'dark';
+  const ASPECT = { '16x9': [1920, 1080], '1x1': [1080, 1080], '9x16': [1080, 1920] };
+  const [W, H] = CUT === 'film' ? ASPECT[q.get('aspect')] || ASPECT['16x9'] : ASPECT['16x9'];
+  const REDUCED = q.get('reduced') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.MOTION = CUT === 'film'
+    ? { width: W, height: H, fps: 60, duration: 4.0, loop: false, poster: 3.2 }
+    : { width: W, height: H, fps: 60, duration: 2.5, loop: false, poster: 2.45 };
+  window.__ready = false;
+
+  // The mark: one closed path in a 0 0 32 32 box. A sample (a plain peak); swap it for any closed single path.
+  // summit: where the inner rings lean, in box units from the ring center (16, 19).
+  const MARK = { path: 'M5 26 L16 7 L27 26 Z', label: 'Sample mark', summit: [0, -2.2] };
+  const COPY = { note: 'Sample Studio drew its identity in-house: the name, the mark and six color tokens.' };
+  const SWATCHES = [
+    { name: 'Paper', hex: '#F7F9FB' }, { name: 'Ink', hex: '#16283B' }, { name: 'Deep blue', hex: '#1B4F7E' },
+    { name: 'Teal', hex: '#0F766E' }, { name: 'Navy', hex: '#0B1B2E' }, { name: 'Glow', hex: '#2E86C1' },
+  ];
+
+  // ---- tokens (src/lib/motion.ts) ----
+  const EASE = { enter: [0.2, 0.8, 0.2, 1], exit: [0.4, 0, 1, 1], expo: [0.16, 1, 0.3, 1], quint: [0.22, 1, 0.36, 1],
+                 quart: [0.76, 0, 0.24, 1], inExpo: [0.7, 0, 0.84, 0], back: [0.34, 1.56, 0.64, 1] };
+  function easeAt(e, x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    const [x1, y1, x2, y2] = e;
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const fx = ((ax * t + bx) * t + cx) * t - x;
+      const dx = (3 * ax * t + 2 * bx) * t + cx;
+      if (Math.abs(fx) < 1e-6 || dx === 0) break;
+      t -= fx / dx;
+    }
+    return ((ay * t + by) * t + cy) * t;
+  }
+  function seeded(seed) {   // mulberry32
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---- contour rings (src/components/exhibit/contours.ts): seeded polar noise, 5 harmonics, Catmull-Rom ----
+  const r1 = (n) => Math.round(n * 10) / 10;
+  function closedSpline(pts) {
+    const n = pts.length;
+    let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+      d += `C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
+    }
+    return `${d}Z`;
+  }
+  function contourRings({ cx, cy, count, rMin, rMax, seed, amp = 0.06, harmonics = 5, peak = [0, 0], squash = 1, steps = 48 }) {
+    const rand = seeded(seed);
+    const phase = Array.from({ length: harmonics }, () => rand() * Math.PI * 2);
+    const raw = Array.from({ length: harmonics }, (_, k) => (0.45 + rand() * 0.55) / (k + 1));
+    const sum = raw.reduce((a, b) => a + b, 0);
+    const weight = raw.map((w) => w / sum);
+    const rings = [];
+    for (let i = 0; i < count; i++) {
+      const u = count === 1 ? 0 : i / (count - 1);
+      const r = rMin + (rMax - rMin) * u;
+      const ox = cx + peak[0] * (1 - u), oy = cy + peak[1] * (1 - u);   // inner rings lean toward the summit
+      const pts = [];
+      for (let s = 0; s < steps; s++) {
+        const th = (s / steps) * Math.PI * 2;
+        let n = 0;
+        for (let k = 0; k < harmonics; k++) n += weight[k] * Math.sin((k + 1) * th + phase[k] + i * 0.11 * (k + 1));
+        const rr = r * (1 + amp * n * 1.6);
+        pts.push([ox + Math.cos(th) * rr, oy + Math.sin(th) * rr * squash]);
+      }
+      rings.push(closedSpline(pts));
+    }
+    return rings;
+  }
+  const RINGS = contourRings({ cx: 16, cy: 19, count: 5, rMin: 5, rMax: 15.5, seed: 0x5a11, peak: MARK.summit, squash: 0.8 });
+
+  // ---- TIME (BrandNote.tsx; seconds) ----
+  const T = {
+    ringsAt: 0, ringsDur: 0.9, ringsStagger: 0.07,
+    outlineAt: 0.2, outlineDur: 1.1,
+    swatchAt: 0.4, swatchDur: 0.5, swatchStagger: 0.05,
+    morphAt: 1.3, morphDur: 0.45, morphStagger: 0.03,
+    fadeAt: 1.5, fadeDur: 0.3,
+    fillAt: 1.65, fillDur: 0.5,
+    popAt: 2.15, popHalf: 0.12, popScale: 1.04,
+    breathAt: 2.39, breathHalf: 0.8, breathScale: 1.012,   // film only: the hold after the pop
+  };
+
+  // Film strokes in px at 1080p: the site's 1 px rings and 1.25 px outline sit in a 120 px mark; at a 670 px mark those
+  // hairlines vanish on a phone, so the film thickens them to 2.5 and 3.5 px (same opacities).
+  const FILM_STROKE = { ring: 2.5, outline: 3.5 };
+
+  // ---- markup (BrandNote.tsx renders the same SVG) ----
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  // Stroke widths arrive in px and are written in box units (box px / 32 per unit).
+  function markSvg(boxPx, ringPx, outlinePx, color) {
+    const u = boxPx / 32;
+    const rings = RINGS.map((d, i) => `<path data-ring d="${d}" fill="none" stroke="${color}" stroke-opacity="${(0.35 - i * 0.05).toFixed(2)}" stroke-width="${(ringPx / u).toFixed(4)}"/>`).join('');
+    return `<defs><clipPath id="mark-clip"><path d="${MARK.path}"/></clipPath></defs>` +
+      `<g data-breath>${rings}<g data-mark>` +
+      `<g clip-path="url(#mark-clip)"><rect data-fill-rect x="0" y="0" width="32" height="32" fill="${color}"/></g>` +
+      `<path data-peak d="${MARK.path}" fill="none" stroke="${color}" stroke-width="${(outlinePx / u).toFixed(4)}" stroke-linejoin="round"/>` +
+      `</g></g>`;
+  }
+  const stage = document.getElementById('stage');
+  stage.style.width = W + 'px';
+  stage.style.height = H + 'px';
+  stage.dataset.cut = CUT;
+  stage.dataset.theme = THEME;
+  if (CUT === 'film') {
+    // The mark box is 62 percent of the short side; box point (16, 18.5) sits on the optical center (48 percent down).
+    const S = Math.round(Math.min(W, H) * 0.62), u = S / 32;
+    const left = Math.round(W / 2 - 16 * u), top = Math.round(H * 0.48 - 18.5 * u);
+    stage.innerHTML = `<svg class="film-mark" viewBox="0 0 32 32" role="img" aria-label="${esc(MARK.label)}" style="left:${left}px;top:${top}px;width:${S}px;height:${S}px">` +
+      markSvg(S, FILM_STROKE.ring, FILM_STROKE.outline, THEME === 'light' ? '#1b4f7e' : '#2e86c1') + '</svg>';
+  } else {
+    stage.innerHTML = `<div class="note"><div class="tile"><svg viewBox="0 0 32 32" role="img" aria-label="${esc(MARK.label)}">` +
+      markSvg(120, 1, 1.25, '#2e86c1') + '</svg></div>' +
+      `<div><p>${esc(COPY.note)}</p><ul aria-label="Design tokens">` +
+      SWATCHES.map((s) => `<li data-token><span class="chip" aria-hidden="true" style="background:${s.hex}"></span>` +
+        `<span><span class="name">${esc(s.name)}</span><span class="hex">${s.hex}</span></span></li>`).join('') +
+      '</ul></div></div>';
+  }
+
+  const $ = (sel) => Array.from(stage.querySelectorAll(sel));
+  const outline = stage.querySelector('[data-peak]');
+  const fill = stage.querySelector('[data-fill-rect]');
+  // The fill box comes from the mark itself, so any path fills from its own base to its own top.
+  const bb = outline.getBBox();
+  const FULL = { y: bb.y - 1, height: bb.height + 2 };
+
+  if (REDUCED || !window.gsap) {
+    // Static twin (also the frame when GSAP cannot load): the finished mark, rings hidden.
+    $('[data-ring]').forEach((p) => p.setAttribute('opacity', '0'));
+    fill.setAttribute('y', FULL.y);
+    fill.setAttribute('height', FULL.height);
+    window.renderAt = () => {};
+    window.__ready = true;
+    return;
+  }
+
+  gsap.registerPlugin(DrawSVGPlugin, MorphSVGPlugin);
+  for (const [name, curve] of Object.entries(EASE)) gsap.registerEase(`site.${name}`, (p) => easeAt(curve, p));
+  gsap.ticker.lagSmoothing(0);
+
+  function build() {
+    gsap.set(fill, { attr: { y: bb.y + bb.height, height: 0 } });
+    const tl = gsap.timeline({ paused: true, defaults: { lazy: false } });
+    const rings = $('[data-ring]');
+    tl.from(rings, { drawSVG: '0%', duration: T.ringsDur, ease: 'site.quart', stagger: T.ringsStagger }, T.ringsAt);
+    tl.from(outline, { drawSVG: '0%', duration: T.outlineDur, ease: 'site.quart' }, T.outlineAt);
+    // DrawSVG leaves each finished ring dashed as "<its length> px, 0.1 px". A ring that grows longer as it morphs
+    // would show that 0.1 gap; on the site it is 0.1 screen px, here 0.1 box units (about 2 px on the film).
+    tl.set(rings, { strokeDasharray: 'none' }, T.morphAt);
+    tl.to(rings, { morphSVG: MARK.path, duration: T.morphDur, ease: 'site.quart', stagger: T.morphStagger }, T.morphAt);
+    tl.to(rings, { opacity: 0, duration: T.fadeDur, ease: 'site.inExpo', stagger: T.morphStagger }, T.fadeAt);
+    tl.to(fill, { attr: FULL, duration: T.fillDur, ease: 'site.expo' }, T.fillAt);
+    tl.to(stage.querySelector('[data-mark]'), { scale: T.popScale, duration: T.popHalf, ease: 'site.back', transformOrigin: '50% 60%', yoyo: true, repeat: 1 }, T.popAt);
+    if (CUT === 'note') tl.from($('[data-token]'), { clipPath: 'inset(0% 100% 0% 0%)', duration: T.swatchDur, ease: 'site.quint', stagger: T.swatchStagger }, T.swatchAt);
+    if (CUT === 'film') tl.to(stage.querySelector('[data-breath]'), { scale: T.breathScale, duration: T.breathHalf, ease: 'sine.inOut', transformOrigin: '50% 60%', yoyo: true, repeat: 1 }, T.breathAt);
+    return tl;
+  }
+
+  let tl = null;
+  window.renderAt = (t) => { if (tl) tl.time(Math.max(0, Math.min(t, tl.duration()))); };
+  window.__brandSeek = window.renderAt;   // site convention: window.__<name>Seek(t)
+
+  const fonts = CUT === 'note' && document.fonts
+    ? Promise.all([document.fonts.load('400 22px Inter'), document.fonts.load('500 11px "JetBrains Mono"')]).catch(() => null)
+    : Promise.resolve();
+  fonts.then(() => {
+    tl = build();
+    window.renderAt(0);
+    window.__ready = true;
+  });
+})();
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

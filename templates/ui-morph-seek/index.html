@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI Morph: seek(t) template</title>
+<!--
+  BRIEF (the directed prompt this template answers; edit it first, then the numbers below)
+  GOAL:   one UI element that never cuts: a button is clicked, loads, succeeds, becomes a
+          toast, drains into a progress bar and snaps back into the button.
+  OUTPUT: one self-contained HTML file, plain DOM + SVG, no libraries. 1080x1080.
+  TIME:   8 s loop, 60 fps = 480 frames, 120 BPM (1 beat = 0.5 s = 30 frames). Changes land on beats.
+  LOOK:   paper ECEAE5, ink 151515, accent E8572A only on success, white card FFFFFF.
+          Geist 600 for UI labels, 34 px, tracking -0.01 em. Grain 2.5%, seeded per frame.
+  MOTION: geometry on closed-form springs (zeta 0.78, 2.2-2.6 Hz; the two edges ride different
+          springs so the leading edge stretches ahead). Color and opacity never bounce (tweens).
+          Content swaps with a 0.12 s blur. Camera pushes 6% on ease-out-expo for the toast.
+  SHOTS:  0.0 button, cursor enters · 1.0 click · 1.05 loader · 2.0 check pop · 3.0 match cut:
+          the check becomes the toast icon · 5.0 toast drains into a bar · 6.0 bar snaps back
+          into the button · 6.6-7.6 cursor exits · hold to 8.0 = frame 0.
+  BANNED: gradients on UI chrome, glow, bouncy text, particle bursts, dead time, centered text
+          that moves while being read.
+  QA:     stills at 0, 1.0, 2.1, 3.4, 5.5, 6.3, 7.99; audit (determinism + seam).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=block" rel="stylesheet">
+<style>
+  :root {
+    --paper: #ECEAE5; --ink: #151515; --accent: #E8572A; --card: #FFFFFF;
+    --muted: #8A867F; --track: #D9D5CE;
+    --ui: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  }
+  html, body { margin: 0; height: 100%; background: #0d0d0d; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; overflow: hidden; background: var(--paper); font-family: var(--ui); }
+  #camera { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .abs { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  #pill { background: var(--ink); }
+  #label { color: #fff; font-weight: 600; font-size: 34px; letter-spacing: -0.01em; white-space: nowrap; }
+  #badge { border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+  #title { color: var(--ink); font-weight: 600; font-size: 34px; letter-spacing: -0.015em; white-space: nowrap; }
+  #sub { color: var(--muted); font-weight: 500; font-size: 24px; white-space: nowrap; }
+  #fill { background: var(--accent); }
+  #grain { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; mix-blend-mode: multiply; opacity: .5; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="camera">
+    <div id="shadow" class="abs"></div>
+    <div id="pill" class="abs"><div id="fill" class="abs"></div></div>
+    <div id="label" class="abs">Get started</div>
+    <svg id="spinner" class="abs" width="56" height="56" viewBox="0 0 56 56">
+      <circle cx="28" cy="28" r="22" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="5"/>
+      <circle cx="28" cy="28" r="22" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"
+              pathLength="1" stroke-dasharray="0.28 1"/>
+    </svg>
+    <div id="badge" class="abs">
+      <svg width="100%" height="100%" viewBox="0 0 104 104">
+        <path id="check" d="M33 53 L46 66 L72 39" fill="none" stroke="#fff" stroke-width="8"
+              stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 1"/>
+      </svg>
+    </div>
+    <div id="title" class="abs">Deployed to production</div>
+    <div id="sub" class="abs">v2.4.1 · 38 seconds</div>
+    <div id="ripple" class="abs"></div>
+    <svg id="cursor" class="abs" width="44" height="44" viewBox="0 0 44 44">
+      <path d="M8 4 L8 34 L16 26 L22 39 L28 36 L22 24 L33 24 Z" fill="#151515" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+    </svg>
+  </div>
+  <canvas id="grain" width="540" height="540"></canvas>
+</div>
+
+<script>
+window.MOTION = { width: 1080, height: 1080, fps: 60, duration: 8, loop: true, poster: 3.6, bpm: 120 };
+window.__ready = false;
+document.fonts.load('600 34px Geist').then(() => document.fonts.ready).then(() => { window.__ready = true; });
+
+// ---------------------------------------------------------------- TOKENS (all numbers live here)
+const BEAT = 60 / 120;                        // 0.5 s
+const C = { x: 540, y: 540 };                 // stage center
+const SPRING = { zeta: 0.78, fL: 2.2, fR: 2.6, fH: 2.4 };   // two edges, two springs
+const SHAPES = {
+  button: { w: 360, h: 104, r: 52 },
+  loader: { w: 104, h: 104, r: 52 },
+  toast:  { w: 640, h: 168, r: 36 },
+  bar:    { w: 640, h: 14,  r: 7 },
+};
+const T = {                                    // cue sheet, seconds (beats noted)
+  enter: [0.2, 0.9], click: 2 * BEAT, loader: 2 * BEAT + 0.05, check: 4 * BEAT,
+  toast: 6 * BEAT, drain: 10 * BEAT, fill: [10 * BEAT + 0.15, 12 * BEAT], back: 12 * BEAT,
+  drift: [1.4, 2.4], exit: [6.6, 7.6], swap: 0.12, push: [6 * BEAT, 6 * BEAT + 0.8], pull: [10 * BEAT, 10 * BEAT + 0.8],
+};
+const CURSOR = { start: [905, 985], target: [610, 568], rest: [800, 720] };
+
+// ---------------------------------------------------------------- PURE HELPERS (from kit/motion-tokens.js)
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+function cubicBezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (t) => ((ax * t + bx) * t + cx) * t, sy = (t) => ((ay * t + by) * t + cy) * t, dx = (t) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x) => { if (x <= 0) return 0; if (x >= 1) return 1; let t = x;
+    for (let i = 0; i < 8; i++) { const e = sx(t) - x; if (Math.abs(e) < 1e-7) return sy(t); const d = dx(t); if (Math.abs(d) < 1e-6) break; t -= e / d; }
+    let lo = 0, hi = 1; t = x; for (let i = 0; i < 30; i++) { const v = sx(t); if (Math.abs(v - x) < 1e-7) break; if (v < x) lo = t; else hi = t; t = (lo + hi) / 2; } return sy(t); };
+}
+const ease = {
+  outExpo: cubicBezier(0.16, 1, 0.3, 1), outQuint: cubicBezier(0.22, 1, 0.36, 1), outCubic: cubicBezier(0.33, 1, 0.68, 1),
+  inOutQuart: cubicBezier(0.76, 0, 0.24, 1), inOutCubic: cubicBezier(0.65, 0, 0.35, 1), inExpo: cubicBezier(0.7, 0, 0.84, 0),
+};
+const tween = (t, a, b, from, to, fn = ease.outExpo) => lerp(from, to, fn(seg(t, a, b)));
+function spring(t, zeta = 0.7, f = 2) {
+  if (t <= 0) return 0;
+  const w = 2 * Math.PI * f;
+  if (zeta >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+}
+// A value that retargets many times, still a pure function of t: one spring per change.
+function springTrack(t, keys, zeta, f) {
+  let v = keys[0][1];
+  for (let i = 1; i < keys.length; i++) v += (keys[i][1] - keys[i - 1][1]) * spring(t - keys[i][0], zeta, f);
+  return v;
+}
+function hash(a, b, c) { let h = 2166136261 ^ a; h = Math.imul(h ^ b, 16777619); h = Math.imul(h ^ c, 2246822519); h ^= h >>> 13; h = Math.imul(h, 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+const mixColor = (a, b, p) => { const A = a.match(/\w\w/g).map((h) => parseInt(h, 16)), B = b.match(/\w\w/g).map((h) => parseInt(h, 16)); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], p))).join(',')})`; };
+
+// ---------------------------------------------------------------- TRACKS (keyframes in seconds)
+const edge = (shape, side) => C.x + (side < 0 ? -1 : 1) * SHAPES[shape].w / 2;
+const geoKeys = (side) => [[0, edge('button', side)], [T.loader, edge('loader', side)], [T.toast, edge('toast', side)], [T.back, edge('button', side)]];
+const L_KEYS = geoKeys(-1), R_KEYS = geoKeys(1);
+const H_KEYS = [[0, 104], [T.toast, 168], [T.drain, 14], [T.back, 104]];
+const RAD_KEYS = [[0, 52], [T.toast, 36], [T.drain, 7], [T.back, 52]];
+const PRESS_KEYS = [[0, 1], [T.click - 0.06, 0.96], [T.click + 0.04, 1]];
+
+// ---------------------------------------------------------------- ELEMENTS
+const $ = (id) => document.getElementById(id);
+const el = { camera: $('camera'), pill: $('pill'), fill: $('fill'), label: $('label'), spinner: $('spinner'), spinArc: $('spinner').children[1],
+  badge: $('badge'), check: $('check'), title: $('title'), sub: $('sub'), ripple: $('ripple'), cursor: $('cursor'), shadow: $('shadow'), grain: $('grain') };
+const GIF_PASS = new URLSearchParams(location.search).has('gif');
+if (GIF_PASS) el.grain.style.display = 'none';
+const gctx = el.grain.getContext('2d');
+// 12 seeded grain tiles, baked once; frame f shows tile f mod 12 (480 frames = 40 cycles, so the loop
+// stays seamless). Per-frame per-pixel noise would cost ~100 ms a frame.
+const GRAIN_TILES = Array.from({ length: 12 }, (_, k) => {
+  const img = gctx.createImageData(540, 540), d = img.data;
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) { const g = 255 - hash(p, k, 7) * 255 * 0.05; d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = 255; }
+  return img;
+});
+const place = (node, x, y, w, h, extra = '') => {
+  node.style.width = w + 'px'; node.style.height = h + 'px';
+  node.style.transform = `translate(${x - w / 2}px, ${y - h / 2}px) ${extra}`;
+};
+// Content swap: in over `T.swap` with a blur, out the same way. Opacity never bounces.
+const swap = (node, t, tin, tout, blur = 8) => {
+  const a = tin === null ? 1 : seg(t, tin, tin + T.swap), b = tout === null ? 0 : seg(t, tout, tout + T.swap);
+  const v = ease.outCubic(a) * (1 - ease.outCubic(b));
+  node.style.opacity = v.toFixed(4);
+  node.style.filter = v > 0.999 ? 'none' : `blur(${((1 - v) * blur).toFixed(2)}px)`;
+  return v;
+};
+
+// ---------------------------------------------------------------- renderAt(t): draws exactly time t
+window.renderAt = (t) => {
+  const { duration, fps } = window.MOTION;
+  t = ((t % duration) + duration) % duration;
+
+  // camera: soft curves, a 6% push for the toast, ambient 0.25 deg sway that never stops
+  const push = tween(t, T.push[0], T.push[1], 0, 1, ease.outExpo) - tween(t, T.pull[0], T.pull[1], 0, 1, ease.inOutQuart);
+  const sway = 0.25 * Math.sin((2 * Math.PI * t) / duration);
+  el.camera.style.transform = `scale(${1 + 0.06 * push}) rotate(${sway}deg)`;
+
+  // the one hero: the pill's geometry
+  const L = springTrack(t, L_KEYS, SPRING.zeta, SPRING.fL);
+  const R = springTrack(t, R_KEYS, SPRING.zeta, SPRING.fR);
+  const H = springTrack(t, H_KEYS, SPRING.zeta, SPRING.fH);
+  const rad = Math.min(H / 2, springTrack(t, RAD_KEYS, 1, 2.4));
+  const press = springTrack(t, PRESS_KEYS, 0.5, 4);
+  const W = R - L, cx = (L + R) / 2;
+  place(el.pill, cx, C.y, W, H, `scale(${press})`);
+  el.pill.style.borderRadius = rad + 'px';
+  const toCard = tween(t, T.toast, T.toast + 0.2, 0, 1, ease.outCubic);
+  const toTrack = tween(t, T.drain, T.drain + 0.2, 0, 1, ease.outCubic);
+  const toInk = tween(t, T.back, T.back + 0.3, 0, 1, ease.outCubic);
+  const bg = toInk > 0 ? mixColor('D9D5CE', '151515', toInk) : toTrack > 0 ? mixColor('FFFFFF', 'D9D5CE', toTrack) : mixColor('151515', 'FFFFFF', toCard);
+  el.pill.style.background = bg;
+  const lift = toCard * (1 - toTrack);
+  place(el.shadow, cx, C.y + 18, W * 0.92, H * 0.8);
+  el.shadow.style.borderRadius = rad + 'px';
+  el.shadow.style.boxShadow = `0 ${24 * lift}px ${60 * lift}px rgba(20,18,15,${0.16 * lift})`;
+
+  // progress fill: linear (progress bars are the one place linear is right)
+  const fp = seg(t, T.fill[0], T.fill[1]) * (1 - seg(t, T.back, T.back + 0.12));
+  el.fill.style.width = W * fp + 'px'; el.fill.style.height = H + 'px';
+  el.fill.style.borderRadius = rad + 'px';
+
+  // content: label, spinner, badge, toast text
+  if (t < T.back) swap(el.label, t, null, T.click); else swap(el.label, t, T.back + 0.25, null);
+  el.label.style.transform = `translate(${cx}px, ${C.y}px) translate(-50%, -50%) scale(${press})`;
+  const sv = swap(el.spinner, t, T.loader + 0.1, T.check - 0.08, 4);
+  place(el.spinner, cx, C.y, 56, 56, `rotate(${(t - T.loader) * 540}deg)`);
+  el.spinArc.setAttribute('stroke-dasharray', `${0.18 + 0.12 * Math.sin((t - T.loader) * 6)} 1`);
+
+  const pop = springTrack(t, [[0, 0], [T.check, 1]], 0.5, 3.2);
+  const toIcon = spring(t - T.toast, SPRING.zeta, SPRING.fL);
+  const out = seg(t, T.drain, T.drain + 0.12);
+  const bsize = lerp(104, 64, toIcon);
+  const bx = lerp(cx, L + 28 + 32, toIcon), by = C.y;
+  place(el.badge, bx, by, bsize, bsize, `scale(${pop * (1 - 0.2 * out)})`);
+  el.badge.style.opacity = (seg(t, T.check, T.check + 0.05) * (1 - out)).toFixed(4);
+  el.check.setAttribute('stroke-dashoffset', (1 - ease.outQuint(seg(t, T.check + 0.04, T.check + 0.3))).toFixed(4));
+
+  const textX = L + 28 + 64 + 22;
+  swap(el.title, t, T.toast + 0.18, T.drain);
+  swap(el.sub, t, T.toast + 0.27, T.drain);               // 90 ms word stagger
+  el.title.style.transform = `translate(${textX}px, ${C.y - 44}px)`;
+  el.sub.style.transform = `translate(${textX}px, ${C.y + 6}px)`;
+
+  // cursor: eased path, a press dip on the click, then an exit that returns it to frame 0
+  let [x, y] = CURSOR.start;
+  if (t < T.exit[0]) {
+    const a = ease.inOutCubic(seg(t, T.enter[0], T.enter[1]));
+    x = lerp(CURSOR.start[0], CURSOR.target[0], a); y = lerp(CURSOR.start[1], CURSOR.target[1], a);
+    const d = ease.inOutCubic(seg(t, T.drift[0], T.drift[1]));
+    x = lerp(x, CURSOR.rest[0], d); y = lerp(y, CURSOR.rest[1], d);
+  } else {
+    const e = ease.inOutCubic(seg(t, T.exit[0], T.exit[1]));
+    x = lerp(CURSOR.rest[0], CURSOR.start[0], e); y = lerp(CURSOR.rest[1], CURSOR.start[1], e);
+  }
+  const dip = 1 - 0.15 * Math.sin(Math.PI * seg(t, T.click - 0.06, T.click + 0.08));
+  el.cursor.style.transform = `translate(${x - 8}px, ${y - 4}px) scale(${dip})`;
+  const rp = seg(t, T.click, T.click + 0.45);
+  const rr = 8 + 64 * ease.outCubic(rp);
+  place(el.ripple, CURSOR.target[0], CURSOR.target[1], rr * 2, rr * 2);
+  el.ripple.style.borderRadius = '50%';
+  el.ripple.style.border = '2px solid rgba(255,255,255,.9)';
+  el.ripple.style.opacity = rp > 0 && rp < 1 ? (0.6 * (1 - rp)).toFixed(4) : 0;
+
+  // grain: 2.5%, seeded by frame index so frame N == frame 0. Skipped on GIF passes (?gif=1):
+  // per-frame noise makes GIFs 5-10x larger.
+  if (GIF_PASS) return;
+  const frame = Math.round(t * fps) % Math.round(duration * fps);
+  gctx.putImageData(GRAIN_TILES[frame % GRAIN_TILES.length], 0, 0);
+};
+
+// Score cues (data only). `node lab/score.mjs index.html` synthesizes them into score.wav;
+// each hit lands 1 frame after its picture.
+window.MOTION_SCORE = {
+  bpm: 120, key: 'D', gain: -14,
+  bed: { kick: [0, 2, 4, 6, 8, 10, 12, 14], pad: { chords: [['D3', 'A3', 'F#4'], ['B2', 'F#3', 'D4'], ['G2', 'D3', 'B3'], ['A2', 'E3', 'C#4']], level: -26 } },
+  cues: [
+    { t: T.click, sound: 'click' },
+    { t: T.check, sound: 'ting', note: 'A5' },
+    { t: T.toast, sound: 'whoosh', length: 0.35 },
+    { t: T.drain, sound: 'swish', length: 0.25 },
+    { t: T.fill[0], sound: 'riser', length: T.fill[1] - T.fill[0] },
+    { t: T.back, sound: 'pop', note: 'D5' },
+  ],
+};
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

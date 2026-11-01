@@ -1,0 +1,11 @@
+{
+  "title": "UI Morph (seek)",
+  "slug": "ui-morph-seek",
+  "order": 1,
+  "engine": "seek",
+  "kind": "video",
+  "width": 1080, "height": 1080, "fps": 60, "duration": 8, "loop": true,
+  "description": "One element that never cuts: button -> loader -> check -> toast -> progress bar -> button, driven by a cursor on a 120 BPM grid, with a synthesized score.",
+  "teaches": ["pure seek(t) DOM/SVG", "closed-form springs", "springTrack retargeting", "two-edge stretch", "match cut", "blur content swap", "cursor click", "MOTION_SCORE sound cues", "seeded grain"],
+  "tags": ["ui", "product", "launch", "loop", "sound"]
+}

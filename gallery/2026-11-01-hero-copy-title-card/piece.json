@@ -1,0 +1,55 @@
+{
+  "title": "Hero copy title card",
+  "slug": "hero-copy-title-card",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "css",
+  "tags": [
+    "alikhver",
+    "title-card",
+    "kinetic-type",
+    "text-reveal",
+    "load-intro",
+    "type-on",
+    "css",
+    "spring-linear",
+    "hover-roll",
+    "lcp",
+    "nextjs"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "src"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": "stills-sheet.jpg",
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "kinetic-type",
+    "scope": "effect",
+    "modules": [
+      "load-intro",
+      "text-reveal",
+      "micro"
+    ],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 1.6,
+  "loop": false,
+  "notes": "An LCP-safe hero intro on CSS keyframes from the first paint (eyebrow type-on with a caret, letters standing up out of word masks, a printed lead, spring-popped buttons); seeked, the same keyframes are a frame-exact title card for films.",
+  "scan": {
+    "at": "2026-11-01T18:43:55.329Z",
+    "hits": 0
+  }
+}

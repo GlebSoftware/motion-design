@@ -1,0 +1,28 @@
+# Regenerable: `cd lab && npm install`
+lab/node_modules/
+
+# Third-party source snapshot (17 MB). Restore with:
+#   git clone https://github.com/motiondivision/motion vendor/motion-source && git -C vendor/motion-source checkout <commit in vendor/motion-source.commit.txt>
+vendor/motion-source/
+
+# Disposable render output (frames, encodes, review sheets)
+out/
+**/out/
+_sub/
+_gifframes/
+_blend/
+*.palette.png
+dist/
+
+# Third-party article kept locally for reference only (not ours to republish)
+reference/opus-5-motion-lab.md
+
+# OS and editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log
+
+# Research with alikhver.com project details (client names, personal data): local only
+reference/research/2026-11-01-director/
+*.stackdump

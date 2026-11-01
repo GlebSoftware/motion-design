@@ -1,0 +1,48 @@
+{
+  "title": "Rings converge logo sting",
+  "slug": "rings-converge-logo-sting",
+  "date": "2026-11-01",
+  "kind": "video",
+  "engine": "gsap",
+  "tags": [
+    "alikhver",
+    "logo-sting",
+    "svg",
+    "gsap",
+    "drawsvg",
+    "morphsvg",
+    "contours",
+    "nextjs"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "src"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": null,
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "video",
+    "genre": "sting",
+    "scope": null,
+    "modules": [],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 4,
+  "loop": false,
+  "notes": "Five survey rings draw around a mark, converge into its outline, then the mark fills from its base and pops once: a 2.4 s sting (4 s with the hold). Swap MARK.path or the mark prop for any closed path.",
+  "scan": {
+    "at": "2026-11-01T19:49:07.181Z",
+    "hits": 0
+  }
+}

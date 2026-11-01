@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dual Mode: one drawFrame for a site effect and its film</title>
+<!--
+  BRIEF (the director prompt this template answers; swap in the piece's own, then edit TOKENS, TIERS and CUES)
+  GOAL:   a scroll scene for a site hero that is also a renderable film. A dot field lies flat; as the
+          visitor scrolls, the dots nearest the centre lift off and gather into a contour mark (a small
+          terrain of seven rings), and the sheet they left dims behind it.
+  OUTPUT: one self-contained HTML file, Canvas 2D, no libraries. Two clocks drive one drawFrame(state):
+          live page (default): native scroll -> critically damped follower (zeta 1, 3.5 Hz) -> u;
+                                pointer parallax on fine pointers settles on a 1.2 Hz follower;
+                                renders on demand only, 0 fps when settled, off screen or in a hidden tab.
+          lab (?render=1, ?t=, ?lab=1 for the player preview): renderAt(t) maps the film clock through
+                                CUES onto u. 1920x1080, or 1080x1920 with ?tier=phone (the phone poses
+                                are the 9:16 film's base). 10 s loop at 30 fps, 120 BPM (20 beats).
+  KEYS:   ?u=0.5 (lab: fix u for stills; live: scroll there) ?tier=desktop|phone|still ?reduced=1
+          (static twin) ?nostep=1 (freeze the step-down ladder for QA).
+  LIVE:   window.__fx = { frames, tier, step, ladder, layouts, stats(n) -> { dt, cpu, y } }.
+          Step-down ladder, DPR first: after 30 frames, each 60-frame window reads its p75 interval; above
+          25 ms the next rung applies at a calm frame; two rungs that buy under 8% revert and stop.
+  FRAME 0: the server HTML paints the rest pose as an inline SVG pattern (identical to drawFrame at u 0);
+          the canvas fades in over it at its first frame (0.4 s). Reduced motion and tier still draw the
+          formed mark once: no pin, no travel, no ambient.
+  LOOK:   paper EEEBE4, ink 191917, accent 2B4BE0 on the summit ring only. Geist 600 for the H1.
+  MOTION: movers leave in a wave from the centre (delay by distance), travel on a curved path (swirl 0.22),
+          land on their ring. The ambient ripple plays at rest only (gone by u 0.06) and at most 5 s after the
+          last input (WCAG 2.2.2), then the loop stops.
+  BUDGET: desktop 1536x864 @1.25: ~3,600 dots. Scroll frames draw ~900 movers over a cached sheet layer
+          (drawFrame median 0.6 ms, max 1.2 ms in a headless check); perf.mjs --scroll judges the whole frame.
+  BANNED: prompts/ban-list.md (the particles form the subject, so they are allowed), scroll-jacking,
+          scroll-snap, preventDefault on wheel or touch.
+  QA:     audit (lab mode); stills --query u=0 | u=0.5 | u=1; perf.mjs --scroll on the live page.
+  NOTE:   the inline player owns the lab clock. On the live page this file's load listener runs first and
+          stops the player's, so no preview loop or HUD starts there.
+-->
+<script>
+  // Before first paint: lab mode and the static twin change the layout, so they are classes on <html>.
+  (function () {
+    var q = new URLSearchParams(location.search), c = document.documentElement.classList;
+    if (q.has('render') || q.has('t') || q.has('lab')) c.add('lab');
+    if (q.get('reduced') === '1' || q.get('tier') === 'still' || matchMedia('(prefers-reduced-motion: reduce)').matches) c.add('static');
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --paper: #EEEBE4; --ink: #191917; --muted: #67645D; --accent: #2B4BE0; --pin: 1100px; }
+  html { background: var(--paper); }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: 'Geist', ui-sans-serif, system-ui, sans-serif; }
+  #scene { position: relative; height: calc(100lvh + var(--pin)); }
+  #stage { position: sticky; top: 0; width: 100%; height: 100lvh; overflow: clip; background: var(--paper); }
+  #poster, #fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+  #fx { opacity: 0; }
+  #copy { position: absolute; left: 6%; bottom: 9%; margin: 0; pointer-events: none; }
+  h1 { margin: 0; max-width: 9em; text-wrap: balance; font-weight: 600; font-size: clamp(34px, 4.2vw, 76px); line-height: 1.02; letter-spacing: -0.035em; }
+  #hint { position: absolute; right: 6%; bottom: 9%; margin: 0; display: flex; align-items: center; gap: 12px; font: 500 15px/1 'Geist', ui-sans-serif, sans-serif; color: var(--muted); letter-spacing: .02em; }
+  #hint i { position: relative; width: 64px; height: 2px; background: #D3CFC6; overflow: hidden; }
+  #hint b { position: absolute; inset: 0; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); }
+  #after { padding: 14lvh 6% 20lvh; max-width: 40em; }
+  #after h2 { margin: 0 0 .4em; font-weight: 600; font-size: clamp(26px, 2.6vw, 44px); letter-spacing: -0.025em; }
+  #after p { margin: 0; color: var(--muted); font-size: 19px; line-height: 1.5; }
+  @media (max-width: 767px) { #copy { bottom: 7%; } #hint { bottom: 7%; } #hint span { display: none; } }
+  /* lab: the stage is the film frame (the player sizes and scales it); nothing scrolls */
+  html.lab { overflow: hidden; }                  /* the root only: an overflow: hidden body of height 0 would clip the stage */
+  html.lab #scene { height: auto; }
+  html.lab #stage { position: absolute; left: 0; top: 0; width: auto; height: auto; }
+  html.lab #poster, html.lab #hint, html.lab #after { display: none; }
+  html.lab #fx { opacity: 1; }
+  /* static twin: no pin, no travel */
+  html.static #scene { height: 100lvh; }
+  html.static #hint { display: none; }
+  html.static #fx { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <section id="scene" aria-labelledby="h1">
+    <div id="stage">
+      <!-- frame 0 from server HTML: the rest pose (paper, ink dots on the desktop or phone lattice) -->
+      <svg id="poster" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="latD" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.7" fill="#191917"/></pattern>
+          <pattern id="latP" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1.35" fill="#191917"/></pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#latD)" class="latD"/>
+        <rect width="100%" height="100%" fill="url(#latP)" class="latP"/>
+      </svg>
+      <canvas id="fx" aria-hidden="true"></canvas>
+      <div id="copy"><h1 id="h1">A field that forms a mark.</h1></div>
+      <p id="hint" aria-hidden="true"><span>Scroll</span><i><b></b></i></p>
+    </div>
+  </section>
+  <section id="after">
+    <h2>The next section</h2>
+    <p>Sample copy. The pinned scene above releases here, and the page scrolls on at its native speed.</p>
+  </section>
+</main>
+<style>
+  #poster .latP { display: none; }
+  @media (max-width: 767px) { #poster .latD { display: none; } #poster .latP { display: inline; } }
+</style>
+
+<script>
+// ---------------------------------------------------------------- MODE (URL keys)
+const Q = new URLSearchParams(location.search);
+const LAB = Q.has('render') || Q.has('t') || Q.has('lab');
+const RENDER = Q.has('render');
+const STATIC = document.documentElement.classList.contains('static');
+const NOSTEP = Q.get('nostep') === '1';
+const FIXED_U = Q.has('u') ? Math.min(1, Math.max(0, parseFloat(Q.get('u')) || 0)) : null;
+const PHONE_MQ = '(max-width: 767px)';
+const POSE = ['desktop', 'phone'].includes(Q.get('tier')) ? Q.get('tier') : matchMedia(PHONE_MQ).matches ? 'phone' : 'desktop';
+const TIER = STATIC ? 'still' : POSE;                      // tier S (static) keeps its device's poses
+
+// ---------------------------------------------------------------- TOKENS (every number lives here)
+const COLOR = { paper: '#EEEBE4', ink: '#191917', accent: '#2B4BE0' };
+const TIERS = {   // step and dot match the poster's SVG patterns exactly; R and lift are fractions of the short side
+  desktop: { step: 24, dot: 1.7, R: 0.36, lift: 0.4, tilt: 0.9, rings: 7, spacing: 0.42, cx: 0.63, cy: 0.5, rungs: [1.5, 1.25, 1, 0.75] },
+  phone:   { step: 18, dot: 1.35, R: 0.42, lift: 0.4, tilt: 0.9, rings: 6, spacing: 0.45, cx: 0.5, cy: 0.4, rungs: [1.5, 1, 0.75] },
+};
+// lift 0.4 at tilt 0.9 nests every contour: each ring's back edge stays under the next ring out (gaps grow inward)
+const WOBBLE = { a2: 0.045, a3: 0.025, drift2: 0.12, drift3: 0.08 };   // seeded contour wobble, nearly in phase ring to ring
+
+const MOVE = { travel: 0.6, wave: 0.3, jitter: 0.06, swirl: 0.22, fade: 0.72, grow: [1.15, 0.4] };  // u spans, swirl, sheet dims to 28%
+const RIPPLE = { amp: 0.2, k: 0.025, hz: 0.4, fade: [0.01, 0.06] };   // ambient: radius +-20%, ~250 px waves; rest only (gone by u 0.06)
+const PAR = { mark: 26, lattice: 4, tilt: 0.06 };          // pointer parallax in px at the summit, sheet counter-shift
+const FOLLOW = { scrollHz: 3.5, pointerHz: 1.2, ambHz: 0.9, eps: 0.0005 };   // critically damped (zeta 1)
+const AMBIENT = { window: 3.0 };                           // target 1 for 3 s after the last input, then 0: still by ~4.6 s
+const FADE_IN = 0.4;                                       // canvas over the poster at its first frame, quart out
+const PIN = { desktop: [800, 1.3, 1150], phone: [900, 1.45, 1300] };   // clamp(min px, k x viewport height, max px)
+const LADDER = { warm: 30, window: 60, slow: 25, minGain: 0.08 };
+
+// CUES: one timeline as data. The site reads u from scroll; the film reads it from its clock (120 BPM, 2 beats/s).
+const CUES = [
+  { cue: 'rest',    u: [0, 0], film: [0, 1] },      // beats 0 to 2
+  { cue: 'form',    u: [0, 1], film: [1, 5.5] },    // beats 2 to 11: 4.5 s for the whole morph (about 4.5 s per u)
+  { cue: 'hold',    u: [1, 1], film: [5.5, 8] },    // beats 11 to 16: a 2% push, ambient keeps breathing
+  { cue: 'release', u: [1, 0], film: [8, 10] },     // beats 16 to 20: back to frame 0 (the film loops)
+];
+const FILM = { width: 1920, height: 1080, phone: [1080, 1920], fps: 30, duration: 10, push: 0.02, ref: 390 };
+
+// ---------------------------------------------------------------- PURE HELPERS
+const TAU = Math.PI * 2;
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const ease = {
+  inOutCubic: (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+  inOutQuart: (x) => (x < 0.5 ? 8 * x ** 4 : 1 - Math.pow(-2 * x + 2, 4) / 2),
+  inOutSine: (x) => -(Math.cos(Math.PI * x) - 1) / 2,
+  outQuart: (x) => 1 - Math.pow(1 - x, 4),
+};
+function hash(a, b) { let h = 2166136261 ^ a; h = Math.imul(h ^ b, 16777619); h ^= h >>> 13; h = Math.imul(h, 3266489917); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+// Critically damped follower, exact for any dt (no overshoot, no frame-rate dependence).
+function follow(s, target, dt, hz) {
+  const w = TAU * hz, x0 = s.x - target, k = s.v + w * x0, e = Math.exp(-w * dt);
+  s.x = target + (x0 + k * dt) * e; s.v = (s.v - k * w * dt) * e;
+}
+const rgbOf = (hex) => hex.match(/\w\w/g).map((h) => parseInt(h, 16));
+const INK = rgbOf(COLOR.ink), ACC = rgbOf(COLOR.accent);
+const inkToAccent = (p) => `rgb(${Math.round(lerp(INK[0], ACC[0], p))},${Math.round(lerp(INK[1], ACC[1], p))},${Math.round(lerp(INK[2], ACC[2], p))})`;
+
+// ---------------------------------------------------------------- GEOMETRY (built once per size and tier)
+const canvas = document.getElementById('fx'), ctx = canvas.getContext('2d', { alpha: false });
+let G = null, LAYOUT_ID = 0;
+function layout(W, H, unit) {
+  const T = TIERS[POSE], w = W / unit, h = H / unit;                       // logical px (the phone film is the phone page scaled)
+  const R = T.R * Math.min(w, h), Hh = R * T.lift, sinT = Math.sin(T.tilt), cosT = Math.cos(T.tilt);
+  const cx = w * T.cx, cy = h * T.cy + Hh * sinT * 0.45, vx = cx, vy = cy - Hh * sinT * 0.5;   // ground centre, visual centre
+  // ring slots: concentric contours with a seeded wobble, inner rings higher
+  const slots = [];
+  for (let k = 0; k < T.rings; k++) {
+    const f = 1 - k / T.rings, rk = R * f, z = Hh * (1 - Math.pow(f, 1.6));
+    const n = Math.max(8, Math.round((TAU * rk) / (T.step * T.spacing)));
+    for (let j = 0; j < n; j++) {
+      const a = (j / n) * TAU + k * 0.37;
+      const r = rk * (1 + WOBBLE.a2 * Math.sin(2 * a + 0.8 + k * WOBBLE.drift2) + WOBBLE.a3 * Math.sin(3 * a + 2.1 - k * WOBBLE.drift3));
+      slots.push({ k, a, r, z, sa: Math.atan2(Math.sin(a) * cosT, Math.cos(a)) });
+    }
+  }
+  // the lattice; the dots nearest the mark become its movers, inner dots to inner rings, paired by angle
+  const cols = Math.ceil(w / T.step), rows = Math.ceil(h / T.step), pts = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = T.step / 2 + i * T.step, y = T.step / 2 + j * T.step;
+    pts.push({ x, y, d: Math.hypot(x - vx, y - vy), a: Math.atan2(y - vy, x - vx), id: j * cols + i });
+  }
+  pts.sort((p, q) => p.d - q.d || p.id - q.id);
+  const M = Math.min(slots.length, pts.length), movers = pts.slice(0, M), sheet = pts.slice(M);
+  const pairs = [];
+  for (let k = T.rings - 1, at = 0; k >= 0; k--) {
+    const ring = slots.filter((s) => s.k === k).sort((p, q) => p.sa - q.sa);
+    const group = movers.slice(at, at + ring.length).sort((p, q) => p.a - q.a);
+    at += ring.length;
+    group.forEach((p, i) => pairs.push([p, ring[i]]));
+  }
+  const dMax = movers.length ? movers[movers.length - 1].d : 1, n = pairs.length;
+  const g = { id: ++LAYOUT_ID, w, h, cx, cy, vx, vy, Hh, T, nL: sheet.length, nM: n, nTop: slots.filter((s) => s.k === T.rings - 1).length,
+    PX: new Float32Array(n), PY: new Float32Array(n), PR: new Float32Array(n),   // per-frame positions, allocated once
+    LX: new Float32Array(sheet.map((p) => p.x)), LY: new Float32Array(sheet.map((p) => p.y)), LD: new Float32Array(sheet.map((p) => p.d)),
+    MX: new Float32Array(n), MY: new Float32Array(n), MD: new Float32Array(n), MDel: new Float32Array(n),
+    SK: new Uint8Array(n), SR: new Float32Array(n), SZ: new Float32Array(n), SC: new Float32Array(n), SS: new Float32Array(n), SRad: new Float32Array(n) };
+  pairs.forEach(([p, s], m) => {
+    g.MX[m] = p.x; g.MY[m] = p.y; g.MD[m] = p.d;
+    g.MDel[m] = MOVE.wave * (p.d / dMax) + MOVE.jitter * hash(p.id, 7);
+    g.SK[m] = s.k; g.SR[m] = s.r; g.SZ[m] = s.z; g.SC[m] = Math.cos(s.a); g.SS[m] = Math.sin(s.a);
+    g.SRad[m] = T.dot * (MOVE.grow[0] + MOVE.grow[1] * (s.k / T.rings));
+  });
+  return g;
+}
+
+// ---------------------------------------------------------------- drawFrame(state): the only drawing code, used by both clocks
+// state = { u 0..1, phase (radians), amb 0..1, px, py (-1..1), push (scale) }
+function drawFrame(s) {
+  const g = ctx, T = G.T;
+  g.setTransform(G.scale, 0, 0, G.scale, 0, 0);
+  g.globalAlpha = 1; g.fillStyle = COLOR.paper; g.fillRect(0, 0, G.w, G.h);
+  if (s.push !== 1) { g.translate(G.vx, G.vy); g.scale(s.push, s.push); g.translate(-G.vx, -G.vy); }
+  const amb = s.amb, ph = s.phase, eu = ease.inOutSine(s.u), ra = RIPPLE.amp * amb * (1 - seg(s.u, RIPPLE.fade[0], RIPPLE.fade[1]));
+  const lx = -s.px * PAR.lattice, ly = -s.py * PAR.lattice * 0.75;
+  // 1. the sheet: one path, one fill; it dims as the mark forms. Without a ripple it only changes with the pointer
+  //    counter-shift, so scroll frames draw it from a cached layer (about 2,700 arcs saved per frame).
+  g.globalAlpha = 1 - MOVE.fade * eu;
+  if (ra === 0 && s.push === 1) {
+    const key = `${G.id}|${G.scale}|${lx.toFixed(2)}|${ly.toFixed(2)}`;
+    if (SHEET.key !== key) {
+      SHEET.canvas.width = canvas.width; SHEET.canvas.height = canvas.height; SHEET.key = key;
+      const c = SHEET.ctx; c.setTransform(G.scale, 0, 0, G.scale, 0, 0); c.fillStyle = COLOR.ink;
+      sheetPath(c, 0, 0, 0, lx, ly); c.fill();
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(SHEET.canvas, 0, 0); g.setTransform(G.scale, 0, 0, G.scale, 0, 0);
+  } else { g.fillStyle = COLOR.ink; sheetPath(g, ra, ph, 1, lx, ly); g.fill(); }
+  // 2. the movers: home -> ring slot on a curved path. Movers [0, nTop) form the summit ring, which turns accent.
+  const tilt = T.tilt + s.py * PAR.tilt, cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+  let eTop = 0;
+  for (let m = 0; m < G.nM; m++) {
+    const e = ease.inOutCubic(clamp((s.u - G.MDel[m]) / MOVE.travel));
+    const hr = T.dot * (1 + ra * Math.sin(ph - G.MD[m] * RIPPLE.k)), hx = G.MX[m] + lx, hy = G.MY[m] + ly;
+    if (m < G.nTop) eTop += e;
+    if (e <= 0) { G.PX[m] = hx; G.PY[m] = hy; G.PR[m] = hr; continue; }
+    const zn = G.SZ[m] / G.Hh, z = G.SZ[m] * (1 + 0.05 * amb * Math.sin(ph * 0.5 + G.SK[m]));
+    const tx = G.cx + G.SR[m] * G.SC[m] + s.px * PAR.mark * zn;
+    const ty = G.cy + G.SR[m] * G.SS[m] * cosT - z * sinT + s.py * PAR.mark * 0.6 * zn;
+    const dx = tx - hx, dy = ty - hy, sw = MOVE.swirl * Math.sin(Math.PI * e);
+    G.PX[m] = hx + dx * e - dy * sw; G.PY[m] = hy + dy * e + dx * sw; G.PR[m] = lerp(hr, G.SRad[m], e);
+  }
+  g.globalAlpha = 1;
+  fillMovers(g, G.nTop, G.nM, COLOR.ink);
+  fillMovers(g, 0, G.nTop, G.nTop ? inkToAccent(eTop / G.nTop) : COLOR.ink);
+}
+const SHEET = { canvas: document.createElement('canvas'), ctx: null, key: '' };
+SHEET.ctx = SHEET.canvas.getContext('2d');
+function sheetPath(g, ra, ph, rippleOn, lx, ly) {
+  const dot = G.T.dot; g.beginPath();
+  for (let i = 0; i < G.nL; i++) {
+    const r = rippleOn ? dot * (1 + ra * Math.sin(ph - G.LD[i] * RIPPLE.k)) : dot, x = G.LX[i] + lx, y = G.LY[i] + ly;
+    g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU);
+  }
+}
+function fillMovers(g, a, b, color) {
+  g.fillStyle = color; g.beginPath();
+  for (let m = a; m < b; m++) { g.moveTo(G.PX[m] + G.PR[m], G.PY[m]); g.arc(G.PX[m], G.PY[m], G.PR[m], 0, TAU); }
+  g.fill();
+}
+
+// ---------------------------------------------------------------- LIVE CONTRACT: window.__fx
+const RING_N = 600, buf = { dt: new Float32Array(RING_N), cpu: new Float32Array(RING_N), y: new Float32Array(RING_N), i: 0, n: 0 };
+const fx = window.__fx = {
+  frames: 0, tier: TIER, step: 0, ladder: [], layouts: 0,
+  stats(n = 120) {
+    n = Math.min(n, buf.n); const out = { dt: [], cpu: [], y: [] };
+    for (let k = n; k > 0; k--) { const j = (buf.i - k + RING_N) % RING_N; out.dt.push(+buf.dt[j].toFixed(2)); out.cpu.push(+buf.cpu[j].toFixed(3)); out.y.push(buf.y[j]); }
+    return out;
+  },
+};
+
+// ---------------------------------------------------------------- LAB: renderAt(t) under the render contract
+if (LAB) {
+  const [W, H] = POSE === 'phone' ? FILM.phone : [FILM.width, FILM.height];
+  window.MOTION = { width: W, height: H, fps: FILM.fps, duration: FILM.duration, loop: true, poster: 5.5, bpm: 120 };
+  window.__ready = false;
+  const unit = POSE === 'phone' ? W / FILM.ref : 1, dpr = window.devicePixelRatio || 1;
+  G = layout(W, H, unit); G.scale = dpr * unit;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
+  const h1 = document.getElementById('h1');
+  h1.style.fontSize = `${POSE === 'phone' ? 34 * unit : Math.min(76, W * 0.042)}px`;
+  const filmU = (t) => {
+    for (const c of CUES) if (t < c.film[1]) {
+      const p = seg(t, c.film[0], c.film[1]);
+      return lerp(c.u[0], c.u[1], c.cue === 'release' ? ease.inOutQuart(p) : ease.inOutSine(p));   // movers ease on their own
+    }
+    return CUES[CUES.length - 1].u[1];
+  };
+  window.renderAt = (t) => {
+    const { duration } = window.MOTION;
+    t = ((t % duration) + duration) % duration;
+    const p = t / duration;
+    // the film never parks: ambient breathes, a scripted pointer drifts (whole cycles per loop), holds push in
+    drawFrame(TIER === 'still' ? { u: 1, phase: 0, amb: 0, px: 0, py: 0, push: 1 } : {
+      u: FIXED_U ?? filmU(t), phase: TAU * Math.round(RIPPLE.hz * duration) * p, amb: 1,
+      px: 0.55 * Math.sin(TAU * p), py: 0.35 * Math.sin(TAU * 2 * p),
+      push: 1 + FILM.push * ease.inOutSine(seg(t, 4.5, 7.5)) * (1 - ease.inOutSine(seg(t, 8, 10))),
+    });
+    fx.frames++;
+    if (RENDER) { const k = window.innerWidth / W, st = document.getElementById('stage'); st.style.transformOrigin = '0 0'; st.style.transform = Math.abs(k - 1) > 1e-3 ? `scale(${k})` : ''; }
+  };
+  document.fonts.load('600 76px Geist').then(() => document.fonts.ready).then(() => { window.__ready = true; });
+}
+
+// ---------------------------------------------------------------- LIVE: native scroll, on-demand loop, step-down ladder
+if (!LAB) {
+  // Keep the inline player out of the live page: this listener is registered before the player's and stops it.
+  window.addEventListener('load', (e) => e.stopImmediatePropagation());
+  const scene = document.getElementById('scene'), stage = document.getElementById('stage'), hintBar = document.querySelector('#hint b');
+  const rungs = TIERS[POSE].rungs;
+  const F = { u: { x: 0, v: 0 }, px: { x: 0, v: 0 }, py: { x: 0, v: 0 }, amb: { x: 0, v: 0 } };
+  const target = { u: 0, px: 0, py: 0 };
+  let W = 0, H = 0, P = 0, phase = 0, lastInput = 0, running = false, visible = true, last = 0, fadeAt = null;
+  let win = [], pending = null, judge = null, weak = [], ladderDone = NOSTEP || TIER === 'still';
+
+  const dprNow = () => Math.min(window.devicePixelRatio || 1, rungs[fx.step]);
+  function size() {
+    const d = dprNow(); G.scale = d;
+    canvas.width = Math.round(W * d); canvas.height = Math.round(H * d);
+  }
+  function relayout() {
+    W = stage.clientWidth; H = stage.clientHeight;
+    const [lo, k, hi] = PIN[POSE];
+    P = TIER === 'still' ? 0 : Math.round(clamp(k * window.innerHeight, lo, hi));
+    document.documentElement.style.setProperty('--pin', `${P}px`);
+    G = layout(W, H, 1); size(); fx.layouts++;
+  }
+  const scrollU = () => (P ? clamp((window.scrollY - scene.offsetTop) / P) : 1);
+  function setRung(k, why, p75) {
+    fx.step = k; size();
+    fx.ladder.push({ t: +(performance.now() / 1000).toFixed(2), why, rung: k, p75: +p75.toFixed(1), pr: rungs[k], n: fx.frames });
+  }
+  function sample(dtMs) {             // the step-down ladder reads active frames only
+    if (ladderDone || fx.frames <= LADDER.warm) return;
+    win.push(dtMs); if (win.length < LADDER.window) return;
+    const p = win.slice().sort((a, b) => a - b)[Math.floor(win.length * 0.75)]; win = [];
+    if (judge) {                      // what did the last rung buy?
+      if ((judge.p75 - p) / judge.p75 < LADDER.minGain) weak.push(judge); else weak = [];
+      judge = null;
+      if (weak.length >= 2) { setRung(weak[0].from, 'revert: two rungs bought under 8% (cadence capped outside the page)', p); ladderDone = true; return; }
+    }
+    if (p > LADDER.slow && fx.step < rungs.length - 1) pending = { to: fx.step + 1, p75: p };
+  }
+  function frame(now) {
+    if (!visible || document.hidden) { running = false; return; }
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    if (last) sample(dt * 1000);
+    last = now;
+    follow(F.u, target.u, dt, FOLLOW.scrollHz);
+    follow(F.px, target.px, dt, FOLLOW.pointerHz); follow(F.py, target.py, dt, FOLLOW.pointerHz);
+    follow(F.amb, now - lastInput < AMBIENT.window * 1000 ? 1 : 0, dt, FOLLOW.ambHz);
+    const amb = F.amb.x < 0.002 && now - lastInput >= AMBIENT.window * 1000 ? 0 : clamp(F.amb.x);
+    phase += dt * TAU * RIPPLE.hz;
+    // a pending rung waits for a calm frame (the scene nearly still) so the change never lands mid-move
+    if (pending && Math.abs(F.u.v) < 0.02 && Math.abs(F.px.v) < 0.05) { const from = fx.step; setRung(pending.to, `p75 ${pending.p75.toFixed(1)} ms > ${LADDER.slow} ms`, pending.p75); judge = { p75: pending.p75, from }; pending = null; }
+    const c0 = performance.now();
+    drawFrame({ u: clamp(F.u.x), phase, amb, px: F.px.x, py: F.py.x, push: 1 });
+    const cpu = performance.now() - c0;
+    if (fadeAt === null) fadeAt = now;
+    const fade = ease.outQuart(seg(now, fadeAt, fadeAt + FADE_IN * 1000));
+    canvas.style.opacity = fade >= 1 ? 1 : fade.toFixed(3);
+    hintBar.style.transform = `scaleX(${clamp(F.u.x).toFixed(4)})`;
+    hintBar.parentNode.parentNode.style.opacity = (1 - seg(F.u.x, 0.02, 0.2)).toFixed(3);
+    fx.frames++;
+    buf.dt[buf.i] = dt * 1000; buf.cpu[buf.i] = cpu; buf.y[buf.i] = window.scrollY; buf.i = (buf.i + 1) % RING_N; buf.n = Math.min(RING_N, buf.n + 1);
+    const calm = (f, v) => Math.abs(f.x - v) < FOLLOW.eps && Math.abs(f.v) < FOLLOW.eps * 10;
+    const settled = calm(F.u, target.u) && calm(F.px, target.px) && calm(F.py, target.py);
+    if (settled && amb === 0 && fade >= 1) { running = false; last = 0; return; }   // 0 fps until something changes
+    requestAnimationFrame(frame);
+  }
+  const kick = () => { if (!running && visible && !document.hidden) { running = true; last = 0; requestAnimationFrame(frame); } };
+  const input = (now = performance.now()) => { lastInput = now; kick(); };
+
+  relayout();
+  if (TIER === 'still') {
+    drawFrame({ u: 1, phase: 0, amb: 0, px: 0, py: 0, push: 1 });            // the static twin: the formed mark, drawn once
+    window.addEventListener('resize', () => { if (stage.clientWidth !== W) { relayout(); drawFrame({ u: 1, phase: 0, amb: 0, px: 0, py: 0, push: 1 }); } });
+  } else {
+    if (FIXED_U !== null) window.scrollTo(0, scene.offsetTop + FIXED_U * P);
+    F.u.x = target.u = scrollU();
+    window.addEventListener('scroll', () => { target.u = scrollU(); input(); }, { passive: true });
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      window.addEventListener('pointermove', (e) => { target.px = (e.clientX / window.innerWidth) * 2 - 1; target.py = (e.clientY / window.innerHeight) * 2 - 1; input(); }, { passive: true });
+      document.documentElement.addEventListener('pointerleave', () => { target.px = target.py = 0; input(); });
+    }
+    window.addEventListener('resize', () => {           // URL-bar resizes change nothing: only width or a large height change relayouts
+      if (stage.clientWidth === W && Math.abs(stage.clientHeight - H) < 120) return;
+      relayout(); target.u = scrollU(); input();
+    });
+    new IntersectionObserver(([en]) => { visible = en.isIntersecting; if (visible) kick(); }).observe(scene);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
+    input();                                            // first frame: identical to the poster, then the ambient window
+  }
+}
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

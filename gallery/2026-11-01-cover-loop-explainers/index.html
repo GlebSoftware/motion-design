@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cover loops: six explainer loops on one clock</title>
+<!--
+  BRIEF (the director prompt is prompt.md next to this file; numbers live in TOKENS and in each cover's block)
+  GOAL:   six 16:10 SVG covers, each explaining one mechanism in a seamless 6 s loop, all driven by one
+          clock. Each cover is a pure draw(t): the picture at loop time t reads t and nothing else.
+  OUTPUT: one self-contained HTML file, inline SVG + a little HTML overlay type, no libraries.
+          live page (default): a card grid; one rAF clock advances only covers on screen; hover speeds a
+                               loop 1.0x to 1.6x with a 0.3 s time constant (the phase never jumps); phones 0.8x;
+                               a pause control; loops glide to a stop 12 s after the last input (WCAG 2.2.2).
+          lab (?render=1, ?t=, ?lab=1 for the player): renderAt(t) draws every cover at its loop time.
+                               Grid 1920x1080, 60 fps, 6 s = 360 frames; cover k draws at t + keyT(k), so frame 0
+                               shows all six key frames. ?c=terrain|steps|folders|planes|ledger|nodes renders one
+                               cover alone at 1920x1200 on its raw loop time (poster = its key frame).
+  KEYS:   ?reduced=1 (static twin: each cover at its key frame, no clock).
+  LOOK:   theater tokens from the source site: ground 0b1b2e, surface 10243e, ink e8eef4, muted 9fb3c8,
+          line 1f3a5a, glow 2e86c1 (points, rings, strokes), accent 5aa3d6 (ticks only), grays 94a3b8 and
+          cbd5e1 (cover F only). 1 px strokes at any size (non-scaling-stroke). Overlay type JetBrains Mono 500.
+  MOTION: site tokens: expo (0.16,1,0.3,1) quint (0.22,1,0.36,1) quart (0.76,0,0.24,1) inExpo (0.7,0,0.84,0);
+          springs as closed-form springAt(t, zeta, Hz); linear only for loop phase, rotation and progress.
+  DATA:   every count and layout is seeded sample data (mulberry32). No client data.
+-->
+<script>
+  // Before first paint: lab mode changes the layout, so it is a class on <html>.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (q.has('render') || q.has('t') || q.has('lab')) document.documentElement.classList.add('lab');
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --snow: #f7f9fb; --page-ink: #16283b; --page-muted: #46607a; --page-line: #d8e0e8; --focus: #0f766e;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+    --radius-chip: 6px;
+  }
+  /* Theater palette: every cover box carries .theater */
+  .theater {
+    --bg: #0b1b2e; --surface: #10243e; --ink: #e8eef4; --muted: #9fb3c8; --line: #1f3a5a;
+    --accent: #5aa3d6; --glow: #2e86c1; --viz-gray-1: #94a3b8; --viz-gray-2: #cbd5e1;
+  }
+  html { background: var(--snow); }
+  body { margin: 0; background: var(--snow); color: var(--page-ink); font-family: var(--font-sans); }
+
+  /* ---- the cover box (16:10), shared by every cover */
+  .frame { position: relative; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: var(--radius-chip);
+           background: var(--bg); container-type: inline-size; isolation: isolate; contain: layout paint; }
+  .svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; }
+  .svg * { vector-effect: non-scaling-stroke; }
+  .overlay { position: absolute; inset: 0; pointer-events: none; font-family: var(--font-mono); font-size: clamp(8px, 2.4cqw, 11px);
+             line-height: 1.25; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+             font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .at { position: absolute; transform: translate(-50%, -50%); }
+  .atLeft { position: absolute; transform: translate(0, -50%); }
+  @container (max-width: 340px) { .fold { white-space: normal; width: min-content; text-align: center; } }
+  .caption { position: absolute; left: 4.5%; top: 6.5%; opacity: 0.72; }
+  .corner { position: absolute; right: 4.5%; top: 6.5%; text-align: right; }
+  .foot { position: absolute; left: 4.5%; bottom: 6%; }
+  .footRight { position: absolute; right: 4.5%; bottom: 6%; text-align: right; opacity: 0.72; }
+  .ink { color: var(--ink); }
+
+  /* SVG color utilities (the site's Tailwind theme produced these; plain CSS here) */
+  .fill-bg { fill: var(--bg); } .stroke-bg { stroke: var(--bg); }
+  .fill-surface { fill: var(--surface); }
+  .fill-ink { fill: var(--ink); } .stroke-ink { stroke: var(--ink); }
+  .fill-muted { fill: var(--muted); } .stroke-muted { stroke: var(--muted); }
+  .fill-line { fill: var(--line); } .stroke-line { stroke: var(--line); }
+  .stroke-accent { stroke: var(--accent); }
+  .fill-glow { fill: var(--glow); } .stroke-glow { stroke: var(--glow); }
+  .stroke-viz-gray-1 { stroke: var(--viz-gray-1); } .stroke-viz-gray-2 { stroke: var(--viz-gray-2); } .fill-viz-gray-2 { fill: var(--viz-gray-2); }
+  .font-mono { font-family: var(--font-mono); }
+
+  /* ---- live page */
+  #page { max-width: 1440px; margin: 0 auto; padding: 72px 40px 96px; box-sizing: border-box; }
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 40px; }
+  h1 { margin: 0; font-weight: 600; font-size: clamp(32px, 4vw, 56px); line-height: 1.05; letter-spacing: -0.03em; }
+  .lede { margin: 12px 0 0; max-width: 34em; color: var(--page-muted); font-size: 17px; line-height: 1.5; }
+  #pause { min-height: 44px; padding: 0 18px; font: 500 12px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
+           color: var(--page-ink); background: #fff; border: 1px solid var(--page-line); border-radius: var(--radius-chip); cursor: pointer; }
+  #pause:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .reduced #pause { display: none; }
+  .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 32px; }
+  .meta { margin: 12px 0 0; font-size: 15px; line-height: 1.45; color: var(--page-muted); }
+  .letter { font: 500 12px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--page-ink); margin-right: 10px; }
+  @media (max-width: 1099px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 767px) { #page { padding: 48px 16px 64px; } .grid { grid-template-columns: 1fr; gap: 32px; } }
+
+  /* ---- lab stage (the player sizes it to MOTION.width x MOTION.height) */
+  #stage { display: none; }
+  html.lab, html.lab body { overflow: hidden; }
+  html.lab #page { display: none; }
+  html.lab #stage { display: block; position: absolute; left: 0; top: 0; background: var(--snow); }
+  html.lab #stage.grid { display: grid; grid-template-columns: repeat(3, 576px); gap: 52px 48px; place-content: center; }
+  html.lab .overlay { font-size: 2.4cqw; }   /* the film scales the cover as one picture */
+  html.lab #stage.one .frame { border-radius: 0; }
+  .tag { display: block; margin-top: 14px; font: 500 14px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--page-muted); }
+</style>
+</head>
+<body>
+<main id="page">
+  <header class="head">
+    <div>
+      <h1>Six explainer loops</h1>
+      <p class="lede">Each cover explains one mechanism in a 6 s loop drawn from time alone. Hover a card to speed its loop up.</p>
+    </div>
+    <button id="pause" type="button">Pause loops</button>
+  </header>
+  <ol class="grid" id="grid"></ol>
+</main>
+<div id="stage"></div>
+
+<script>
+// ---------------------------------------------------------------- MODE (URL keys)
+const Q = new URLSearchParams(location.search);
+const LAB = Q.has('render') || Q.has('t') || Q.has('lab');
+const REDUCED = Q.get('reduced') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------------------------------------------------------------- TOKENS (every shared number lives here)
+const EASE = {
+  expo: [0.16, 1, 0.3, 1],      // reveals, pulses, ripples
+  quint: [0.22, 1, 0.36, 1],    // arrivals (default of ease())
+  quart: [0.76, 0, 0.24, 1],    // moves between places
+  inExpo: [0.7, 0, 0.84, 0],    // exits and drops
+};
+const LOOP_S = 6;                                 // every cover is a seamless 6 s loop: 360 frames at 60 fps
+const SPEED = { rest: 1, hot: 1.6, mobile: 0.8, tau: 0.3, maxDt: 0.05, idle: 12 };
+const VW = 320, VH = 200;                         // cover drawing space, 16:10
+const F = 1 / 60;                                 // one frame at 60 fps
+const LAB_SIZE = { grid: [1920, 1080], one: [1920, 1200] };
+const STROKE_REF = 576;                           // cover width (px) where 1 unit of stroke-width is 1 px
+const ORDER = ['terrain', 'steps', 'folders', 'planes', 'ledger', 'nodes'];
+
+// ---------------------------------------------------------------- KIT (pure helpers; draw(t) keeps no state)
+function easeAt(e, x) {                           // cubic-bezier as a pure function, x in 0..1
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const [x1, y1, x2, y2] = e;
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  let u = x;
+  for (let i = 0; i < 8; i++) {
+    const fx = ((ax * u + bx) * u + cx) * u - x;
+    const dx = (3 * ax * u + 2 * bx) * u + cx;
+    if (Math.abs(fx) < 1e-6 || dx === 0) break;
+    u -= fx / dx;
+  }
+  return ((ay * u + by) * u + cy) * u;
+}
+function springAt(t, zeta = 0.8, hz = 2) {        // closed-form spring, 0 to 1 progress
+  if (t <= 0) return 0;
+  const w = 2 * Math.PI * hz;
+  if (zeta >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+}
+function seeded(seed) {                           // mulberry32: every procedural layout is reproducible
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a, b, u) => a + (b - a) * u;
+/** Eased 0..1 progress of a move that starts at a seconds and lasts d seconds. */
+const ease = (t, a, d, curve = EASE.quint) => easeAt(curve, (t - a) / d);
+/** Linear 0..1 progress (loop phase, rotation, progress bars only). */
+const lin = (t, a, d) => clamp01((t - a) / d);
+/** Fade in over [a, a+din], hold, fade out over [b, b+dout]: an opacity envelope that never overshoots. */
+function envelope(t, a, din, b, dout, inCurve = EASE.quint, outCurve = EASE.inExpo) {
+  if (t < a || t > b + dout) return 0;
+  if (t < a + din) return easeAt(inCurve, (t - a) / din);
+  if (t <= b) return 1;
+  return 1 - easeAt(outCurve, (t - b) / dout);
+}
+const mod = (x, m) => ((x % m) + m) % m;
+const fmt = (v) => { const r = Math.round(v * 100) / 100; return Object.is(r, -0) ? '0' : String(r); };
+/** Set an attribute only when its formatted value changed (no layout reads, ever). */
+function attr(el, name, v) {
+  if (!el) return;
+  const s = typeof v === 'number' ? fmt(v) : v;
+  const c = (el.__cv ??= {});
+  if (c[name] === s) return;
+  c[name] = s;
+  el.setAttribute(name, s);
+}
+function style(el, prop, v) {
+  if (!el) return;
+  const s = typeof v === 'number' ? fmt(v) : v;
+  const c = (el.__cv ??= {});
+  const key = `s:${prop}`;
+  if (c[key] === s) return;
+  c[key] = s;
+  el.style[prop] = s;
+}
+function text(el, s) {
+  if (!el) return;
+  const c = (el.__cv ??= {});
+  if (c.text === s) return;
+  c.text = s;
+  el.textContent = s;
+}
+/** Opacity that reads as fully off below one percent, so idle elements stop painting. */
+const op = (v) => (v < 0.01 ? 0 : v > 0.999 ? 1 : v);
+const q = (root, sel) => root.querySelector(sel);
+const qa = (root, sel) => Array.from(root.querySelectorAll(sel));
+/** CSS left/top of a cover-space point, for HTML overlay labels. */
+const at = (x, y) => `left:${(x / VW) * 100}%;top:${(y / VH) * 100}%`;
+/** A closed Catmull-Rom curve through the points, as cubic bezier path data. */
+function smoothClosed(pts) {
+  const n = pts.length;
+  const p = (i) => pts[mod(i, n)];
+  let d = `M${fmt(p(0)[0])} ${fmt(p(0)[1])}`;
+  for (let i = 0; i < n; i++) {
+    const p0 = p(i - 1), p1 = p(i), p2 = p(i + 1), p3 = p(i + 2);
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += `C${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(p2[0])} ${fmt(p2[1])}`;
+  }
+  return `${d}Z`;
+}
+function quad(p0, c, p1, u) {
+  const a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, d = u * u;
+  return [a * p0[0] + b * c[0] + d * p1[0], a * p0[1] + b * c[1] + d * p1[1]];
+}
+/** The first u of a quadratic bezier as path data (de Casteljau split). Strokes that draw on are geometry:
+    under non-scaling-stroke the browser runs dash lengths in screen pixels, so a dash-offset draw-on breaks
+    at any size other than the one it was tuned at. */
+function quadHead(p0, c, p1, u) {
+  if (u <= 0.001) return '';
+  const c1 = [lerp(p0[0], c[0], u), lerp(p0[1], c[1], u)], e = quad(p0, c, p1, u);
+  return `M${fmt(p0[0])} ${fmt(p0[1])}Q${fmt(c1[0])} ${fmt(c1[1])} ${fmt(e[0])} ${fmt(e[1])}`;
+}
+/** A polyline with cumulative lengths, for draw-ons and travel along edges (setup time). */
+function poly(pts) {
+  const L = [0];
+  for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, L, len: L[L.length - 1] };
+}
+/** Round each interior corner of a polyline with a quadratic of radius r, sampled n times (setup time). */
+function roundCorners(pts, r = 3, n = 4) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [a, p, b] = [pts[i - 1], pts[i], pts[i + 1]];
+    const da = Math.hypot(a[0] - p[0], a[1] - p[1]), db = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const pin = [p[0] + ((a[0] - p[0]) * r) / da, p[1] + ((a[1] - p[1]) * r) / da];
+    const pout = [p[0] + ((b[0] - p[0]) * r) / db, p[1] + ((b[1] - p[1]) * r) / db];
+    for (let k = 0; k <= n; k++) out.push(quad(pin, p, pout, k / n));
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+function pointAt({ pts, L }, d) {
+  if (d <= 0) return pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    if (d <= L[i]) { const u = (d - L[i - 1]) / (L[i] - L[i - 1] || 1); return [lerp(pts[i - 1][0], pts[i][0], u), lerp(pts[i - 1][1], pts[i][1], u)]; }
+  }
+  return pts[pts.length - 1];
+}
+/** Path data for the stretch of a polyline between lengths a and b ('' when empty). */
+function subPath(pl, a, b) {
+  a = Math.max(0, a); b = Math.min(pl.len, b);
+  if (b - a < 0.01) return '';
+  const s = pointAt(pl, a);
+  let d = `M${fmt(s[0])} ${fmt(s[1])}`;
+  for (let i = 1; i < pl.pts.length; i++) if (pl.L[i] > a && pl.L[i] < b) d += `L${fmt(pl.pts[i][0])} ${fmt(pl.pts[i][1])}`;
+  const e = pointAt(pl, b);
+  return `${d}L${fmt(e[0])} ${fmt(e[1])}`;
+}
+
+// ================================================================ COVER A: survey sweep (terrain)
+// Nine contour rings model one peak seen from about 30 degrees of elevation (ground y squashed to 0.5, height
+// lifted up the screen). POINTS seeded points sit on the slopes. Every 6 s a sweep ring leaves the summit and
+// runs down the terrain; each point lights as the ring reaches it, and six of them send a packet up an arc to
+// the summit. Painter's order (outer ring first, each ring filled with the ground color) hides whatever sits
+// behind a higher contour, so the peak reads as a solid.
+const terrain = (() => {
+  const CX = 186, CY = 120, SQ = 0.5, RINGS = 9;
+  const R = Array.from({ length: RINGS }, (_, k) => 15 + 20.5 * k);   // ground radius of ring k, innermost first
+  const HMAX = 54, RH = 196;
+  const heightAt = (rho) => (rho >= RH ? 0 : HMAX * Math.pow(1 - rho / RH, 1.8));
+  const HARM = (() => { const r = seeded(0xa1e5); return Array.from({ length: 5 }, (_, i) => ({ h: i + 1, a: (0.06 * (1 / (i + 1))) / 2.28, p: r() * Math.PI * 2 })); })();
+  const RIDGE = -0.7;                                  // a NE to SW ridge plus 5 seeded harmonics, 6 percent amplitude
+  function shape(theta, kf) {
+    let g = 1 + 0.16 * Math.cos(2 * (theta - RIDGE)) + 0.012 * Math.cos(3 * theta + 0.7 * kf);
+    for (const { h, a, p } of HARM) g += a * Math.cos(h * theta + p);
+    return g;
+  }
+  const kOf = (rho) => (rho - R[0]) / 20.5;
+  const r2 = (v) => Math.round(v * 100) / 100;        // server and browser builds differ in the last bit of cos and pow
+  function project(rho, theta) {
+    const g = rho * shape(theta, kOf(rho));
+    return [r2(CX + g * Math.cos(theta)), r2(CY + g * Math.sin(theta) * SQ - heightAt(rho))];
+  }
+  const RING_VERTS = 64;
+  const ringPath = (rho) => { const pts = []; for (let i = 0; i < RING_VERTS; i++) pts.push(project(rho, (i / RING_VERTS) * Math.PI * 2)); return smoothClosed(pts); };
+  const RING_D = R.map(ringPath);
+  const RING_OP = R.map((_, k) => 0.42 - (0.26 * k) / (RINGS - 1));   // 42 percent innermost to 16 percent outermost
+
+  // Sweep: ground radius 0 to 205 over 4.6 s from the summit at t = 0, linear (it is the loop's phase).
+  const SWEEP_R = 205, SWEEP_T = 4.6;
+  const sweepRho = (t) => SWEEP_R * clamp01(t / SWEEP_T);
+  function sweepTimeFor(rho) { let lo = 0, hi = SWEEP_T; for (let i = 0; i < 28; i++) { const mid = (lo + hi) / 2; if (sweepRho(mid) < rho) lo = mid; else hi = mid; } return hi; }
+  const bandOf = (rho) => { let b = -1; for (let k = 0; k < RINGS; k++) if (rho >= R[k]) b = k; return b; };
+  const BANDS = Array.from({ length: RINGS + 1 }, (_, i) => RINGS - 1 - i);   // 8, 7, ..., 0, -1
+
+  const POINTS = 120;                                 // sample count; the site bound its count to data
+  const MIN_GAP = 5.8, DOT_R = 1.2;
+  const DOTS = (() => {                               // seeded, denser toward the summit, MIN_GAP apart, inside the frame
+    const r = seeded(0x5eedc0), out = [];
+    let tries = 0;
+    while (out.length < POINTS && tries < 60000) {
+      tries++;
+      const rho = 7 + 186 * Math.pow(r(), 0.75), th = r() * Math.PI * 2;
+      const [x, y] = project(rho, th);
+      if (x < 10 || x > 310 || y < 12 || y > 190) continue;
+      if (out.some((d) => Math.hypot(d.x - x, d.y - y) < MIN_GAP)) continue;
+      out.push({ i: out.length, x, y, rho, band: bandOf(rho), t0: sweepTimeFor(rho) });
+    }
+    return out;
+  })();
+  const SUMMIT = [CX, CY - HMAX];
+  const PACKETS = (() => {                            // one per 60 degree sector, from the middle and lower slopes
+    const picks = [];
+    for (let sector = 0; sector < 6; sector++) {
+      const cand = DOTS.filter((d) => {
+        if (d.rho < 60 || d.rho > 176) return false;
+        const a = mod(Math.atan2((d.y - CY) / SQ, d.x - CX) + Math.PI / 6, Math.PI * 2);
+        return Math.floor(a / (Math.PI / 3)) === sector;
+      });
+      const dot = cand[Math.floor(cand.length * 0.37)] ?? cand[0];
+      if (!dot) continue;
+      const dist = Math.hypot(dot.x - SUMMIT[0], dot.y - SUMMIT[1]);
+      const c = [r2((dot.x + SUMMIT[0]) / 2), r2(Math.min(dot.y, SUMMIT[1]) - 22 - 0.12 * dist)];
+      picks.push({ dot, c, launch: dot.t0 + 0.2 });
+    }
+    return picks;
+  })();
+  const FLIGHT = 0.85;                                // packet flight on quint; its trail fades over 0.5 s after landing
+  const ARRIVALS = PACKETS.map((p) => p.launch + FLIGHT);
+
+  return {
+    letter: 'A', caption: 'Survey sweep', keyT: 2.6,
+    label: 'A contour map of one peak with sample points on its slopes. A sweep ring runs out from the summit, each point lights as the ring reaches it, and six points send a packet up to the summit.',
+    svg() {
+      let s = '';
+      for (const y of [22, 38, 54]) s += `<line x1="0" x2="320" y1="${y}" y2="${y}" class="stroke-glow" stroke-opacity="0.06" stroke-width="1"/>`;
+      for (const b of BANDS) {
+        s += `<g><path data-sweep data-b="${b}" class="stroke-glow" fill="none" stroke-width="1" opacity="0"/>`;
+        for (const d of DOTS) if (d.band === b) {
+          s += `<g><circle data-halo data-i="${d.i}" cx="${d.x}" cy="${d.y}" r="${DOT_R}" class="stroke-glow" fill="none" stroke-width="1" stroke-opacity="0"/>`
+            + `<circle data-dot data-i="${d.i}" cx="${d.x}" cy="${d.y}" r="${DOT_R}" class="fill-glow" fill-opacity="0.3"/></g>`;
+        }
+        if (b >= 0) s += `<path data-ring data-k="${b}" d="${RING_D[b]}" class="fill-bg stroke-glow" stroke-width="1" stroke-opacity="${fmt(RING_OP[b])}"/>`;
+        s += '</g>';
+      }
+      for (let j = 0; j < PACKETS.length; j++) s += `<path data-trail class="stroke-glow" fill="none" stroke-width="1" stroke-opacity="0"/>`;
+      for (let j = 0; j < PACKETS.length; j++) s += `<circle data-packet r="1.6" cx="${SUMMIT[0]}" cy="${SUMMIT[1]}" class="fill-ink" fill-opacity="0"/>`;
+      s += `<line data-beam x1="${SUMMIT[0]}" x2="${SUMMIT[0]}" y1="${SUMMIT[1]}" y2="${SUMMIT[1] - 24}" class="stroke-glow" stroke-width="1" stroke-opacity="0.5"/>`;
+      s += `<ellipse data-pulse-origin cx="${SUMMIT[0]}" cy="${SUMMIT[1]}" rx="4" ry="2" class="stroke-glow" fill="none" stroke-width="1" stroke-opacity="0"/>`;
+      s += `<ellipse data-pulse-hit cx="${SUMMIT[0]}" cy="${SUMMIT[1]}" rx="3" ry="1.5" class="stroke-ink" fill="none" stroke-width="1" stroke-opacity="0"/>`;
+      s += `<circle cx="${SUMMIT[0]}" cy="${SUMMIT[1]}" r="2" class="fill-ink"/>`;
+      return s;
+    },
+    overlay: () => `<span class="caption">Survey sweep</span>`
+      + `<span class="foot" data-readout>Points <span class="ink" data-count>000</span>/${POINTS}</span>`
+      + `<span class="footRight">Sample data</span>`,
+    setup(root) {
+      const dots = [], halos = [], rings = [];
+      for (const el of qa(root, '[data-dot]')) dots[+el.dataset.i] = el;
+      for (const el of qa(root, '[data-halo]')) halos[+el.dataset.i] = el;
+      for (const el of qa(root, '[data-ring]')) rings[+el.dataset.k] = el;   // by ring index: DOM order runs outermost first
+      const sweeps = new Map(qa(root, '[data-sweep]').map((el) => [+el.dataset.b, el]));
+      const trails = qa(root, '[data-trail]'), packets = qa(root, '[data-packet]');
+      const pulseOrigin = q(root, '[data-pulse-origin]'), pulseHit = q(root, '[data-pulse-hit]'), beam = q(root, '[data-beam]');
+      const count = q(root, '[data-count]'), readout = q(root, '[data-readout]');
+      return (t) => {
+        const sweeping = t < SWEEP_T;
+        const rho = sweeping ? sweepRho(t) : -1;
+        // Sweep line: 95 percent at the summit thinning toward the edge, out over the last 0.6 s.
+        const sweepOp = sweeping ? (0.95 - (0.5 * rho) / SWEEP_R) * ease(t, 0, 0.15) * (1 - ease(t, SWEEP_T - 0.6, 0.6, EASE.inExpo)) : 0;
+        const active = sweeping ? bandOf(rho) : -99;
+        for (const [b, el] of sweeps) {
+          if (b === active && sweepOp > 0.01) { attr(el, 'd', ringPath(Math.max(1, rho))); attr(el, 'opacity', op(sweepOp)); }
+          else attr(el, 'opacity', 0);
+        }
+        // Contours brighten as the sweep crosses them (Gaussian, 10 units wide).
+        rings.forEach((el, k) => {
+          const d = rho < 0 ? 99 : (rho - R[k]) / 10;
+          attr(el, 'stroke-opacity', op(RING_OP[k] + 0.5 * Math.exp(-d * d) * sweepOp));
+        });
+        // Points: 2-frame jump to 1.8x, spring home (zeta 0.5, 3 Hz); brightness decays with a 1 s time constant.
+        let lit = 0;
+        for (const d of DOTS) {
+          if (t >= d.t0) lit++;
+          const a = mod(t - d.t0, LOOP_S);
+          const k = a < 2 * F ? 1 + 0.8 * (a / (2 * F)) : 1.8 - 0.8 * springAt(a - 2 * F, 0.5, 3);
+          attr(dots[d.i], 'r', DOT_R * k);
+          attr(dots[d.i], 'fill-opacity', op(0.3 + 0.7 * Math.exp(-a / 1)));
+          const h = a < 0.7 ? a / 0.7 : 1;
+          attr(halos[d.i], 'r', DOT_R * (1 + 3.2 * easeAt(EASE.expo, h)));
+          attr(halos[d.i], 'stroke-opacity', op(0.55 * (1 - h) * (1 - h)));
+        }
+        // Packets: draw the arc behind the packet, then let the trail fade.
+        PACKETS.forEach((p, j) => {
+          const u = ease(t, p.launch, FLIGHT);
+          const flying = t >= p.launch && t < p.launch + FLIGHT;
+          const fade = 1 - ease(t, p.launch + FLIGHT, 0.5);
+          const trail = trails[j], pk = packets[j];
+          if (t < p.launch || fade <= 0) { attr(trail, 'stroke-opacity', 0); attr(pk, 'fill-opacity', 0); return; }
+          attr(trail, 'd', quadHead([p.dot.x, p.dot.y], p.c, SUMMIT, u));
+          attr(trail, 'stroke-opacity', op(0.55 * fade));
+          const [px, py] = quad([p.dot.x, p.dot.y], p.c, SUMMIT, u);
+          attr(pk, 'cx', px); attr(pk, 'cy', py);
+          attr(pk, 'fill-opacity', flying ? 1 : 0);
+        });
+        // Summit: one large pulse as the sweep leaves (1.2 s), one small pulse per packet landing (0.8 s).
+        const po = clamp01(t / 1.2);
+        attr(pulseOrigin, 'rx', 4 * (1 + 1.6 * easeAt(EASE.expo, po)));
+        attr(pulseOrigin, 'ry', 4 * SQ * (1 + 1.6 * easeAt(EASE.expo, po)));
+        attr(pulseOrigin, 'stroke-opacity', op(0.6 * (1 - po)));
+        let hit = -1;
+        for (const a of ARRIVALS) if (t >= a && t - a < 0.8) hit = a;
+        const ph = hit < 0 ? 1 : (t - hit) / 0.8;
+        attr(pulseHit, 'rx', 3 * (1 + 1.4 * easeAt(EASE.expo, ph)));
+        attr(pulseHit, 'ry', 3 * SQ * (1 + 1.4 * easeAt(EASE.expo, ph)));
+        attr(pulseHit, 'stroke-opacity', op(0.7 * (1 - ph)));
+        attr(beam, 'stroke-opacity', op(0.45 + 0.4 * (1 - Math.min(po, ph))));
+        // The readout counts reached points; it fades out across the seam, so the reset never shows.
+        text(count, String(Math.min(POINTS, lit)).padStart(3, '0'));
+        style(readout, 'opacity', op(Math.min(ease(t, 0, 0.3), 1 - ease(t, 5.5, 0.4, EASE.inExpo))));
+      };
+    },
+  };
+})();
+
+// ================================================================ COVER B: gated publishing (steps)
+// A page travels a five-station rail: Draft (its lines write in), Preview (a viewfinder closes on it), Review link
+// (a hashed link types out, a reviewer's tick lands, the gate on the rail lifts), Publish (a clock hand sweeps),
+// Live (a lock shackle drops 4 units with a 2-frame squash and the page turns read-only). Every station writes an
+// audit entry under its label as the page leaves. Moves between stations: 0.45 s quart. Everything clears 5.60 to 5.95 s.
+const steps = (() => {
+  const RAIL_Y = 104, GLYPH_Y = 74;
+  const X = [40, 100, 160, 220, 280];
+  const STATIONS = ['Draft', 'Preview', 'Review link', 'Publish', 'Live'];
+  const GATE_X = 190, MOVE = 0.45;
+  const DEPART = [0.95, 2.05, 3.45, 4.5];                       // departure from station i
+  const ARRIVE = [0.25, DEPART[0] + MOVE, DEPART[1] + MOVE, DEPART[2] + MOVE, DEPART[3] + MOVE];
+  const LOCK_DROP = 5.1, LOCK_HIT = LOCK_DROP + 5 * F, CLEAR = 5.6, CLEAR_D = 0.35;
+  const HASH = '#9f2c', LINE_W = [10, 7, 9];
+  const TICK = poly([[15, 0.2], [17.4, 2.6], [22, -2.4]]);    // the reviewer's tick, drawn on as geometry
+  function tokenX(t) { let x = X[0]; DEPART.forEach((d, i) => { x += (X[i + 1] - X[i]) * ease(t, d, MOVE, EASE.quart); }); return x; }
+  return {
+    letter: 'B', caption: 'Gated publishing', keyT: 5.4,
+    label: 'A page moves along five stations: Draft, Preview, Review link, Publish and Live. A reviewer approves at the review link before a gate lifts, the page publishes on a schedule, and a lock closes it at Live. Each station writes an audit entry.',
+    svg() {
+      let s = `<line x1="${X[0]}" x2="${X[4]}" y1="${RAIL_Y}" y2="${RAIL_Y}" class="stroke-line" stroke-width="1"/>`;
+      s += `<line data-fill x1="${X[0]}" x2="${X[0]}" y1="${RAIL_Y}" y2="${RAIL_Y}" class="stroke-glow" stroke-width="1" stroke-opacity="0"/>`;
+      for (const x of X) {
+        s += `<g><circle cx="${x}" cy="${RAIL_Y}" r="3.2" class="fill-bg stroke-muted" stroke-width="1" stroke-opacity="0.6"/>`
+          + `<circle data-station cx="${x}" cy="${RAIL_Y}" r="3.2" class="fill-glow" fill-opacity="0"/><g data-audit>`;
+        [14, 10, 12].forEach((w, j) => { const y = RAIL_Y + 36 + j * 3.5; s += `<line data-w="${w}" x1="${x - 7}" x2="${x - 7}" y1="${y}" y2="${y}" class="stroke-muted" stroke-width="1" stroke-opacity="0"/>`; });
+        s += '</g></g>';
+      }
+      s += `<g data-gate><line x1="${GATE_X}" x2="${GATE_X}" y1="${RAIL_Y - 8}" y2="${RAIL_Y + 8}" class="stroke-ink" stroke-width="1" stroke-opacity="0.75"/>`
+        + `<line x1="${GATE_X - 3}" x2="${GATE_X + 3}" y1="${RAIL_Y - 8}" y2="${RAIL_Y - 8}" class="stroke-ink" stroke-width="1" stroke-opacity="0.75"/></g>`;
+      s += `<circle data-live-ring cx="${X[4]}" cy="${RAIL_Y}" r="4" class="stroke-glow" fill="none" stroke-width="1" stroke-opacity="0"/>`;
+      s += `<g data-brackets opacity="0" transform="translate(${X[1]} ${RAIL_Y})">`;
+      for (const d of ['M-12 -10 V-14 H-8', 'M8 -14 H12 V-10', 'M-12 10 V14 H-8', 'M8 14 H12 V10']) s += `<path data-corner d="${d}" class="stroke-ink" fill="none" stroke-width="1"/>`;
+      s += '</g>';
+      s += `<g data-chip opacity="0" transform="translate(${X[2]} ${GLYPH_Y})">`
+        + `<rect x="-27" y="-7.5" width="54" height="15" rx="3" class="fill-surface stroke-line" stroke-width="1"/>`
+        + `<g class="stroke-muted" fill="none" stroke-width="1"><rect x="-23" y="-2.4" width="6" height="4" rx="2"/><rect x="-19.5" y="-1.6" width="6" height="4" rx="2"/></g>`
+        + `<path data-tick class="stroke-accent" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`
+        + `<line x1="0" x2="0" y1="7.5" y2="${RAIL_Y - GLYPH_Y - 11}" class="stroke-line" stroke-width="1"/></g>`;
+      s += `<g data-clock opacity="0" transform="translate(${X[3]} ${GLYPH_Y})"><circle r="7" class="fill-surface stroke-line" stroke-width="1"/>`;
+      for (const a of [0, 90, 180, 270]) s += `<line x1="0" x2="0" y1="-7" y2="-5.6" transform="rotate(${a})" class="stroke-muted" stroke-width="1"/>`;
+      s += `<line data-hand x1="0" x2="0" y1="0.8" y2="-5" class="stroke-ink" stroke-width="1" stroke-linecap="round"/>`
+        + `<line x1="0" x2="0" y1="7" y2="${RAIL_Y - GLYPH_Y - 11}" class="stroke-line" stroke-width="1"/></g>`;
+      s += `<g data-lock opacity="0" transform="translate(${X[4]} ${GLYPH_Y + 7}) translate(0 -7)">`
+        + `<path data-shackle d="M-3.6 -2 V-5 A3.6 3.6 0 0 1 3.6 -5 V-2" class="stroke-ink" fill="none" stroke-width="1.2"/>`
+        + `<rect x="-6" y="-2" width="12" height="9" rx="1.6" class="fill-glow"/><circle cx="0" cy="2.2" r="1" class="fill-bg"/></g>`;
+      const page = 'M-8 -10 H4 L8 -6 V10 H-8 Z';
+      s += `<g data-token opacity="0" transform="translate(${X[0]} ${RAIL_Y})"><path d="${page}" class="fill-bg"/>`
+        + `<path data-token-open d="${page} M4 -10 V-6 H8" class="stroke-ink" fill="none" stroke-width="1" stroke-opacity="0.85"/>`
+        + `<path data-token-locked d="${page} M4 -10 V-6 H8" class="stroke-glow" fill="none" stroke-width="1" stroke-opacity="0"/>`;
+      for (const y of [-3, 1, 5]) s += `<line data-line x1="-5" x2="-5" y1="${y}" y2="${y}" class="stroke-ink" stroke-width="1" stroke-opacity="0.8"/>`;
+      s += '</g>';
+      return s;
+    },
+    overlay: () => `<span class="caption">Gated publishing</span><span class="corner" data-step>Step 01/05</span>`
+      + STATIONS.map((name, i) => `<span data-label class="at ink${name.includes(' ') ? ' fold' : ''}" style="${at(X[i], RAIL_Y + 22)};opacity:0.55">${name}</span>`).join('')
+      + `<span data-hash class="atLeft ink" style="${at(X[2] - 9, GLYPH_Y + 0.5)};opacity:0"></span>`
+      + `<span data-et class="atLeft" style="${at(X[3] + 11, GLYPH_Y + 0.5)};opacity:0">ET</span>`,
+    setup(root) {
+      const token = q(root, '[data-token]'), tokenLock = q(root, '[data-token-locked]'), tokenOpen = q(root, '[data-token-open]');
+      const lines = qa(root, '[data-line]'), fill = q(root, '[data-fill]');
+      const stations = qa(root, '[data-station]'), labels = qa(root, '[data-label]');
+      const audits = qa(root, '[data-audit]').map((g) => qa(g, 'line').map((ln) => ({ ln, w: Number(ln.dataset.w) })));
+      const brackets = q(root, '[data-brackets]'), corners = qa(root, '[data-corner]');
+      const chip = q(root, '[data-chip]'), hash = q(root, '[data-hash]'), tick = q(root, '[data-tick]'), gate = q(root, '[data-gate]');
+      const clock = q(root, '[data-clock]'), hand = q(root, '[data-hand]'), et = q(root, '[data-et]');
+      const lock = q(root, '[data-lock]'), shackle = q(root, '[data-shackle]'), ring = q(root, '[data-live-ring]'), step = q(root, '[data-step]');
+      return (t) => {
+        const clear = 1 - ease(t, CLEAR, CLEAR_D, EASE.inExpo);
+        const x = tokenX(t);
+        // The page drops in 6 units and scales 0.85 to 1 over 0.30 s (quint).
+        const appear = ease(t, 0.1, 0.3);
+        attr(token, 'transform', `translate(${x.toFixed(2)} ${(RAIL_Y - 6 * (1 - appear)).toFixed(2)}) scale(${(0.85 + 0.15 * appear).toFixed(3)})`);
+        attr(token, 'opacity', op(appear * clear));
+        lines.forEach((el, j) => attr(el, 'x2', -5 + LINE_W[j] * ease(t, 0.3 + j * 0.09, 0.35, EASE.expo)));
+        const locked = t >= LOCK_HIT ? 1 : 0;
+        attr(tokenOpen, 'stroke-opacity', 0.85 * (1 - locked));
+        attr(tokenLock, 'stroke-opacity', locked);
+        lines.forEach((el) => attr(el, 'stroke-opacity', locked ? 0.4 : 0.8));
+        // Rail progress follows the page; stations fill on arrival.
+        attr(fill, 'x2', x);
+        attr(fill, 'stroke-opacity', op(0.9 * appear * clear));
+        let here = 0;
+        stations.forEach((el, i) => { if (t >= ARRIVE[i]) here = i; attr(el, 'fill-opacity', op(ease(t, ARRIVE[i], 0.2) * clear)); });
+        labels.forEach((el, i) => { const on = t >= ARRIVE[i] - 0.05 && (i === 4 ? t < CLEAR : t < DEPART[i] + 0.1); style(el, 'opacity', on ? 1 : 0.55); });
+        text(step, `Step 0${here + 1}/05`);
+        style(step, 'opacity', op(appear * clear));             // resets with the page, so 05 to 01 never shows
+        // Audit entries: three strokes per station, written as the page leaves it (50 ms apart, 0.3 s expo).
+        audits.forEach((g, i) => {
+          const t0 = i < 4 ? DEPART[i] : LOCK_HIT;
+          g.forEach(({ ln, w }, j) => {
+            const u = ease(t, t0 + j * 0.05, 0.3, EASE.expo);
+            attr(ln, 'x2', X[i] - 7 + w * u);
+            attr(ln, 'stroke-opacity', op(0.7 * Math.min(1, u * 4) * clear));
+          });
+        });
+        // Preview: the viewfinder closes from 7 units out to the page's edge (0.3 s expo).
+        const bOff = 7 * (1 - ease(t, ARRIVE[1], 0.3, EASE.expo));
+        attr(brackets, 'opacity', op(envelope(t, ARRIVE[1], 0.15, DEPART[1] - 0.12, 0.15)));
+        corners.forEach((c, i) => { const sx = i % 2 === 0 ? -1 : 1, sy = i < 2 ? -1 : 1; attr(c, 'transform', `translate(${(sx * bOff).toFixed(2)} ${(sy * bOff).toFixed(2)})`); });
+        // Review link: the chip pops in, the hash types two frames per character, the tick draws, the gate lifts.
+        const chipIn = ease(t, ARRIVE[2], 0.25);
+        attr(chip, 'opacity', op(envelope(t, ARRIVE[2], 0.25, 3.4, 0.2)));
+        attr(chip, 'transform', `translate(${X[2]} ${GLYPH_Y}) scale(${(0.9 + 0.1 * chipIn).toFixed(3)})`);
+        const typed = Math.max(0, Math.min(HASH.length, Math.floor((t - (ARRIVE[2] + 0.12)) / (2 * F)) + 1));
+        text(hash, t < ARRIVE[2] + 0.12 ? '' : HASH.slice(0, typed));
+        style(hash, 'opacity', op(envelope(t, ARRIVE[2], 0.25, 3.4, 0.2)));
+        attr(tick, 'd', subPath(TICK, 0, TICK.len * ease(t, 3.0, 0.2, EASE.expo)));
+        const lift = ease(t, 3.15, 0.25, EASE.quart) * (1 - ease(t, CLEAR, CLEAR_D));
+        attr(gate, 'transform', `translate(0 ${(-14 * lift).toFixed(2)})`);
+        attr(gate, 'opacity', op(1 - 0.8 * lift));
+        // Publish: the hand sweeps 270 degrees (linear: rotation).
+        attr(clock, 'opacity', op(envelope(t, ARRIVE[3], 0.2, 4.45, 0.15)));
+        attr(hand, 'transform', `rotate(${(270 * lin(t, 4.0, 0.45)).toFixed(1)})`);
+        style(et, 'opacity', op(envelope(t, ARRIVE[3], 0.2, 4.45, 0.15)));
+        // Live: lock in with the shackle raised 4 units, drop over 5 frames (inExpo), 2-frame squash, release.
+        attr(lock, 'opacity', op(envelope(t, ARRIVE[4], 0.12, CLEAR, CLEAR_D)));
+        attr(shackle, 'transform', `translate(0 ${(-4 * (1 - ease(t, LOCK_DROP, 5 * F, EASE.inExpo))).toFixed(2)})`);
+        let sx = 1, sy = 1;
+        if (t >= LOCK_HIT && t < LOCK_HIT + 2 * F) { sx = 1.08; sy = 0.86; }
+        else if (t >= LOCK_HIT + 2 * F && t < LOCK_HIT + 5 * F) { const u = (t - LOCK_HIT - 2 * F) / (3 * F); sx = 1.08 - 0.08 * u; sy = 0.86 + 0.14 * u; }
+        attr(lock, 'transform', `translate(${X[4]} ${GLYPH_Y + 7}) scale(${sx.toFixed(3)} ${sy.toFixed(3)}) translate(0 -7)`);
+        const rp = lin(t, LOCK_HIT, 0.6);
+        attr(ring, 'r', 4 + 8 * ease(t, LOCK_HIT, 0.6, EASE.expo));
+        attr(ring, 'stroke-opacity', t < LOCK_HIT ? 0 : op(0.7 * (1 - rp) * (1 - rp)));
+      };
+    },
+  };
+})();
+
+// ================================================================ COVER C: record fan (folders)
+// Seven folders stand in a stack, each tab carrying a number. They fan open in sequence (back folder first,
+// 100 ms apart, 0.75 s quint) into a symmetric fan of +/- 36 degrees around a pivot under the frame: the back pair
+// takes the outer slots and the front folder the center, so the fan blooms outside in. A record sheet rises out of
+// the fan (0.6 s expo) and its grid fills one cell per frame. One predicted cell (the chip at the row's left) flips
+// to match the record. The sheet sinks back and the folders close front first.
+const folders = (() => {
+  const TABS = ['01', '02', '03', '04', '05', '06', '07'];
+  const N = TABS.length;
+  const PIVOT = [160, 262], FAN_DEG = 12, BASE_FAN = 198;
+  const baseClosed = (i) => 178 - (N - 1 - i) * 4.5;
+  const SLOT = [0, 6, 1, 5, 2, 4, 3];                            // fan slot, left to right, per folder in back-to-front order
+  const tabX = (i) => -60 + SLOT[i] * 16;
+  const OPEN_AT = (i) => 0.25 + i * 0.1, OPEN_D = 0.75;
+  const CLOSE_AT = (i) => 4.3 + (N - 1 - i) * 0.1, CLOSE_D = 0.45;
+  const SHEET_X = 118, SHEET_HIDDEN = 124, SHEET_UP = 40;
+  const ROWS = 5, COLS = 8, CELL_W = 6, CELL_H = 4.6, CELL_AT = 2.05, FLIP_ROW = 2, FLIP_AT = 3.2;
+  const VOTES = (() => { const r = seeded(0xc0ffee7); return Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => (r() < 0.62 ? 1 : 0))); })();
+  const rowY = (r) => 15 + r * 7.2;
+  const colX = (c) => 17 + c * (CELL_W + 1.8);
+  function folderTransform(i, t) {
+    const f = ease(t, OPEN_AT(i), OPEN_D) * (1 - ease(t, CLOSE_AT(i), CLOSE_D, EASE.quart));
+    const a = (SLOT[i] - 3) * FAN_DEG * f;
+    return `rotate(${a.toFixed(2)} ${PIVOT[0]} ${PIVOT[1]}) translate(160 ${lerp(baseClosed(i), BASE_FAN, f).toFixed(2)})`;
+  }
+  return {
+    letter: 'C', caption: 'Record fan', keyT: 3.5,
+    label: 'Seven numbered folders fan open in sequence. A record sheet rises from the fan and fills cell by cell, and one predicted cell flips to match the record.',
+    svg() {
+      let s = `<g data-sheet opacity="0" transform="translate(${SHEET_X} ${SHEET_HIDDEN})"><rect width="84" height="74" rx="2" class="fill-ink" fill-opacity="0.94"/>`
+        + `<text x="6" y="9.5" class="fill-bg font-mono" font-size="5.4" letter-spacing="0.5">RECORD</text>`;
+      for (let r = 0; r < ROWS; r++) {
+        s += '<g>';
+        if (r === FLIP_ROW) {
+          s += `<g data-flip><rect data-guess-hollow x="6" y="${rowY(r)}" width="7" height="${CELL_H}" rx="0.8" fill="none" class="stroke-bg" stroke-width="1" stroke-opacity="0.55"/>`
+            + `<rect data-guess-filled x="6" y="${rowY(r)}" width="7" height="${CELL_H}" rx="0.8" class="fill-glow" opacity="0"/></g>`;
+        } else {
+          const v = VOTES[r][0];
+          s += `<rect x="6" y="${rowY(r)}" width="7" height="${CELL_H}" rx="0.8" class="${v ? 'fill-bg' : 'stroke-bg'}"${v ? '' : ' fill="none"'} fill-opacity="0.55" stroke-width="1" stroke-opacity="0.55"/>`;
+        }
+        VOTES[r].forEach((v, c) => {
+          const x = colX(c), y = rowY(r);
+          s += `<rect data-cell data-cx="${fmt(x + CELL_W / 2)}" data-cy="${fmt(y + CELL_H / 2)}" x="${fmt(x)}" y="${fmt(y)}" width="${CELL_W}" height="${CELL_H}" rx="0.8" class="${v ? 'fill-bg' : 'stroke-bg'}"${v ? '' : ' fill="none"'} stroke-width="1" stroke-opacity="0.6" opacity="0"/>`;
+        });
+        s += '</g>';
+      }
+      s += `<line x1="6" x2="58" y1="55" y2="55" class="stroke-bg" stroke-opacity="0.35" stroke-width="1"/><line x1="6" x2="44" y1="60" y2="60" class="stroke-bg" stroke-opacity="0.35" stroke-width="1"/></g>`;
+      TABS.forEach((label, i) => {
+        const tx = tabX(i);
+        s += `<g data-folder transform="translate(160 ${baseClosed(i)})">`
+          + `<path d="M-66 0 V-84 H${tx} L${tx + 4} -92 H${tx + 26} L${tx + 30} -84 H66 V0 Z" class="fill-surface stroke-glow" stroke-width="1" stroke-opacity="0.5" stroke-linejoin="round"/>`
+          + `<text x="${tx + 15}" y="-86" text-anchor="middle" class="fill-ink font-mono" fill-opacity="0.8" font-size="5.6" letter-spacing="0.4">${label}</text>`
+          + `<line x1="-60" x2="60" y1="-80" y2="-80" class="stroke-ink" stroke-opacity="0.22" stroke-width="1"/>`
+          + `<rect x="-66" y="-74" width="132" height="74" class="fill-surface stroke-glow" stroke-width="1" stroke-opacity="0.4"/>`
+          + `<line x1="-54" x2="-24" y1="-62" y2="-62" class="stroke-muted" stroke-opacity="0.35" stroke-width="1"/></g>`;
+      });
+      return s;
+    },
+    overlay: () => `<span class="caption">Record fan</span><span class="corner">7 folders</span>`,
+    setup(root) {
+      const fold = qa(root, '[data-folder]'), sheet = q(root, '[data-sheet]'), cells = qa(root, '[data-cell]');
+      const flipA = q(root, '[data-flip]'), guessHollow = q(root, '[data-guess-hollow]'), guessFilled = q(root, '[data-guess-filled]');
+      return (t) => {
+        fold.forEach((g, i) => attr(g, 'transform', folderTransform(i, t)));
+        const up = ease(t, 1.55, 0.6, EASE.expo) * (1 - ease(t, 3.95, 0.4, EASE.quart));
+        attr(sheet, 'transform', `translate(${SHEET_X} ${lerp(SHEET_HIDDEN, SHEET_UP, up).toFixed(2)})`);
+        attr(sheet, 'opacity', up > 0.001 ? 1 : 0);              // home is behind the fanned folders only
+        // One cell per frame, each popping 0 to 1 over 3 frames (expo); cleared once the sheet is home.
+        const live = t < 4.4;
+        cells.forEach((el, n) => {
+          const u = live ? ease(t, CELL_AT + n * F, 3 * F, EASE.expo) : 0;
+          attr(el, 'opacity', op(u));
+          const cx = el.dataset.cx, cy = el.dataset.cy;
+          attr(el, 'transform', `translate(${cx} ${cy}) scale(${u.toFixed(3)}) translate(${-cx} ${-cy})`);
+        });
+        // The prediction flips: scaleX 1 to 0 in 0.12 s (inExpo), swap, 0 to 1 in 0.12 s (expo).
+        const closing = ease(t, FLIP_AT, 0.12, EASE.inExpo), opening = ease(t, FLIP_AT + 0.12, 0.12, EASE.expo);
+        const flipped = live && t >= FLIP_AT + 0.12;
+        const sx = !live ? 1 : t < FLIP_AT + 0.12 ? 1 - closing : opening;
+        attr(flipA, 'transform', `translate(9.5 0) scale(${Math.max(0.001, sx).toFixed(3)} 1) translate(-9.5 0)`);
+        attr(guessHollow, 'opacity', flipped ? 0 : 1);
+        attr(guessFilled, 'opacity', flipped ? 1 : 0);
+      };
+    },
+  };
+})();
+
+// ================================================================ COVER D: medallion layers (planes)
+// Four isometric planes, Bronze, Silver, Gold, Ops, stacked 36 units apart (rhombus half-width 88, half-height 30).
+// A sample record drops onto each plane in turn (0.5 s quart per drop, 0.5 s dwell) and changes form on the way:
+// ragged fields on Bronze, aligned fields on Silver, a keyed pair on Gold, a dashboard tile whose bars rise on Ops.
+// Each landing ripples across its plane and lights its label. Occlusion: the record has one copy per slot between
+// planes and only the copy for its current slot shows, so a plane above it covers it the way a solid layer would.
+const planes = (() => {
+  const CX = 138, PLANE_Y = [57, 93, 129, 165], NAMES = ['Bronze', 'Silver', 'Gold', 'Ops'], WX = 88, WY = 30;
+  const iso = (cy) => `matrix(${WX / 100} ${WY / 100} ${-WX / 100} ${WY / 100} ${CX} ${cy - WY})`;   // plane-local 0..100 square to screen
+  const DROPS = [0.35, 1.35, 2.35, 3.35], DROP_D = 0.5, LANDED = DROPS.map((d) => d + DROP_D), EXIT = 5.2;
+  function level(t) {                                           // -0.6 hovering above Bronze, 0 on Bronze, 3 on Ops
+    let L = -0.6 + 0.6 * ease(t, DROPS[0], DROP_D, EASE.quart);
+    for (let k = 1; k < 4; k++) L += ease(t, DROPS[k], DROP_D, EASE.quart);
+    return L + 0.3 * ease(t, EXIT, 0.5, EASE.inExpo);
+  }
+  const FORMS = [                                               // field lines, plane-local: raw, clean, keyed, tile
+    { x: [47, 52, 45, 53], w: [18, 11, 25, 8], o: [1, 1, 1, 0.75] },
+    { x: [47, 47, 47, 47], w: [24, 24, 24, 24], o: [1, 1, 1, 1] },
+    { x: [52, 52, 52, 52], w: [24, 15, 0, 0], o: [1, 1, 0, 0] },
+    { x: [52, 52, 52, 52], w: [24, 15, 0, 0], o: [0.3, 0.3, 0, 0] },
+  ];
+  const LINE_V = [50, 57, 64, 71], BAR_U = [50, 57, 64, 71], BAR_H = [10, 17, 12, 21], BAR_BASE = 79;
+  const record = () => `<rect x="42" y="42" width="40" height="40" rx="2" class="fill-line" transform="translate(-3.2 3.2)" opacity="0.9"/>`
+    + `<rect x="42" y="42" width="40" height="40" rx="2" class="fill-surface stroke-ink" stroke-width="1" stroke-opacity="0.9"/>`
+    + LINE_V.map((v, j) => `<line data-field x1="${FORMS[0].x[j]}" x2="${FORMS[0].x[j] + FORMS[0].w[j]}" y1="${v}" y2="${v}" class="stroke-ink" stroke-width="1"/>`).join('')
+    + `<rect data-key x="46" y="48" width="4" height="4" class="fill-glow" opacity="0"/>`
+    + BAR_U.map((u) => `<line data-bar x1="${u}" x2="${u}" y1="${BAR_BASE}" y2="${BAR_BASE}" class="stroke-glow" stroke-width="1" stroke-opacity="0"/>`).join('');
+  return {
+    letter: 'D', caption: 'Medallion architecture', keyT: 4.8,
+    label: 'Four stacked layers labeled Bronze, Silver, Gold and Ops. A sample record drops through them in order: raw fields on Bronze, cleaned fields on Silver, a keyed model on Gold, and a dashboard tile on Ops.',
+    svg() {
+      let s = `<line x1="${CX}" x2="${CX}" y1="22" y2="196" class="stroke-line" stroke-width="1" stroke-dasharray="2 3"/>`;
+      for (const k of [3, 2, 1, 0]) {
+        s += `<g><g transform="${iso(PLANE_Y[k])}"><rect data-plane width="100" height="100" class="fill-surface stroke-glow" fill-opacity="0.84" stroke-width="1" stroke-opacity="0.32"/>`;
+        for (const g of [25, 50, 75]) s += `<g class="stroke-glow" stroke-opacity="0.1" stroke-width="1"><line x1="${g}" x2="${g}" y1="0" y2="100"/><line y1="${g}" y2="${g}" x1="0" x2="100"/></g>`;
+        s += `<rect data-ripple x="42" y="42" width="40" height="40" rx="2" fill="none" class="stroke-glow" stroke-width="1" stroke-opacity="0"/></g>`
+          + `<line data-leader x1="${CX + WX + 2}" x2="${CX + WX + 12}" y1="${PLANE_Y[k]}" y2="${PLANE_Y[k]}" class="stroke-glow" stroke-width="1" stroke-opacity="0.3"/>`
+          + `<g data-slot data-k="${k}" opacity="0" transform="${iso(PLANE_Y[0] - 0.6 * 36)}">${record()}</g></g>`;
+      }
+      return s;
+    },
+    overlay: () => `<span class="caption">Medallion architecture</span>`
+      + NAMES.map((n, k) => `<span data-plane-label class="atLeft ink" style="${at(CX + WX + 16, PLANE_Y[k])};opacity:0.5">${n}</span>`).join(''),
+    setup(root, k = 1) {
+      const RAGGED = `${fmt(2 * k)} ${fmt(2 * k)}`;                // dashes run in screen px (non-scaling-stroke)
+      const slots = qa(root, '[data-slot]').sort((a, b) => a.dataset.k - b.dataset.k);   // DOM order runs Ops first
+      const slotLines = slots.map((g) => qa(g, '[data-field]')), slotKeys = slots.map((g) => q(g, '[data-key]')), slotBars = slots.map((g) => qa(g, '[data-bar]'));
+      const byK = (sel) => qa(root, sel).reverse();
+      const plns = byK('[data-plane]'), ripples = byK('[data-ripple]'), leaders = byK('[data-leader]'), labels = qa(root, '[data-plane-label]');
+      return (t) => {
+        const L = level(t);
+        const slot = Math.max(0, Math.min(3, Math.ceil(L - 1e-4)));
+        const y = L <= 0 ? PLANE_Y[0] + L * 36 : lerp(PLANE_Y[Math.floor(L)] ?? PLANE_Y[3], PLANE_Y[Math.min(3, Math.floor(L) + 1)] ?? PLANE_Y[3], L - Math.floor(L));
+        const alpha = ease(t, 0.05, 0.3) * (1 - ease(t, EXIT, 0.5, EASE.inExpo));
+        // Form: f in 0..3 morphs one step during each drop.
+        const f = ease(t, DROPS[1], DROP_D, EASE.quart) + ease(t, DROPS[2], DROP_D, EASE.quart) + ease(t, DROPS[3], DROP_D, EASE.quart);
+        const fi = Math.min(2, Math.floor(f)), fu = f - fi, A = FORMS[fi], B = FORMS[Math.min(3, fi + 1)];
+        slots.forEach((g, k) => {
+          attr(g, 'transform', iso(y));
+          attr(g, 'opacity', k === slot ? op(alpha) : 0);
+          if (k !== slot) return;
+          slotLines[k].forEach((ln, j) => {
+            const x = lerp(A.x[j], B.x[j], fu), w = lerp(A.w[j], B.w[j], fu);
+            attr(ln, 'x1', x); attr(ln, 'x2', x + Math.max(0.01, w));
+            attr(ln, 'stroke-opacity', op(lerp(A.o[j], B.o[j], fu)));
+            attr(ln, 'stroke-dasharray', j === 3 && f < 0.5 ? RAGGED : 'none');
+          });
+          attr(slotKeys[k], 'opacity', op(ease(t, DROPS[2] + 0.25, 0.3)));
+          // Ops: four bars rise 60 ms apart on a spring (zeta 0.55, 2.2 Hz).
+          slotBars[k].forEach((b, j) => {
+            const st = LANDED[3] + j * 0.06;
+            const h = t < st ? 0 : BAR_H[j] * springAt(t - st, 0.55, 2.2);
+            attr(b, 'y2', BAR_BASE - Math.max(0, h));
+            attr(b, 'stroke-opacity', t < st ? 0 : 1);
+          });
+        });
+        // Landings: ripple 1 to 2.6 over 0.7 s (expo); the plane edge flares and decays (1 s time constant).
+        // Everything the record lit fades with the record (0.5 s quint from EXIT): no hard cut at the seam.
+        const fadeAll = 1 - ease(t, EXIT, 0.5);
+        plns.forEach((pl, k) => {
+          const age = t - LANDED[k];
+          const flare = age >= 0 ? Math.exp(-age / 1) * fadeAll : 0;
+          const visited = age >= 0 ? fadeAll : 0;
+          attr(pl, 'stroke-opacity', op(0.32 + 0.6 * flare));
+          const rp = age >= 0 ? Math.min(1, age / 0.7) : 1;
+          const sc = 1 + 1.6 * ease(t, LANDED[k], 0.7, EASE.expo);
+          attr(ripples[k], 'transform', `translate(62 62) scale(${sc.toFixed(3)}) translate(-62 -62)`);
+          attr(ripples[k], 'stroke-opacity', op(0.8 * (1 - rp) * (1 - rp)));
+          style(labels[k], 'opacity', op(0.5 + 0.5 * Math.max(visited * 0.7, flare)));
+          attr(leaders[k], 'stroke-opacity', op(0.3 + 0.6 * Math.max(visited * 0.5, flare)));
+        });
+      };
+    },
+  };
+})();
+
+// ================================================================ COVER E: citation gate (ledger)
+// Rows rise from the bottom into a queue, then up to a gate line. The gate scans each row's ledger dot (0.3 s).
+// A row with a ledger entry opens the gate, passes with a tick, and joins the accepted rows above, which step up
+// one slot per acceptance. The third row has no entry: it stops against the gate, recoils on a spring (zeta 0.45,
+// 5 Hz), shows NO LEDGER ENTRY, and slides out. Four rows per 6 s loop, 1.5 s apart. Each row exists three times
+// (last loop, this loop, next loop), so the accepted stack and the queue carry across the seam with no reset.
+const ledger = (() => {
+  const GATE_Y = 92, CHECK_Y = 108, QUEUE_Y = 127, ENTER_Y = 216, SLOT0 = 74, PITCH = 16;
+  const ROW_W = 184, ROW_X = 176, GATE_X0 = 14, GATE_X1 = 306, PASS = 0.7;
+  const START = (j) => 1.5 * j;
+  const TICK = poly([[77, 0.2], [79.6, 2.8], [84.4, -2.6]]);  // row-local, drawn on as geometry
+  const ROWS = [
+    { entry: true, src: 'Archive', w: 62 },
+    { entry: true, src: 'Registry', w: 46 },
+    { entry: false, src: '', w: 54 },
+    { entry: true, src: 'Index', w: 40 },
+  ];
+  const ACCEPTS = [-1, 0, 1].flatMap((L) => ROWS.flatMap((r, j) => (r.entry ? [START(j) + PASS + 6 * L] : [])));
+  const INSTANCES = [-1, 0, 1].flatMap((L) => ROWS.map((_, j) => ({ j, L })));
+  function rowState(t, { j, L }) {
+    const row = ROWS[j], s0 = START(j) + 6 * L, s = t - s0;
+    let y = ENTER_Y, x = 0, alpha = 0;
+    if (s < -1) return { x, y, alpha, s };
+    // Enter to the queue slot: 0.55 s quint; up to the gate: 0.4 s quart.
+    y = ENTER_Y + (QUEUE_Y - ENTER_Y) * ease(s, -1, 0.55);
+    y += (CHECK_Y - QUEUE_Y) * ease(s, 0, 0.4, EASE.quart);
+    alpha = ease(s, -1, 0.35);
+    if (row.entry) {
+      y += (SLOT0 - CHECK_Y) * ease(s, PASS, 0.45, EASE.quart);
+      let p = 0;                                                // every later acceptance pushes the stack up one slot
+      for (const a of ACCEPTS) if (a > s0 + PASS + 1e-6) p += ease(t, a, 0.45, EASE.quart);
+      y -= PITCH * p;
+      alpha *= p > 2 ? Math.max(0, 1 - (p - 2)) : 1;
+    } else {
+      if (s >= PASS) {                                          // stops at the gate: rises 6 units in 0.1 s, then recoils 4 back
+        y = CHECK_Y - 6 * ease(s, PASS, 0.1, EASE.quart);
+        if (s >= PASS + 0.1) y = CHECK_Y - 6 + 4 * springAt(s - PASS - 0.1, 0.45, 5);
+      }
+      x = -48 * ease(s, 1.3, 0.35, EASE.inExpo);
+      alpha *= 1 - ease(s, 1.3, 0.35, EASE.inExpo);
+    }
+    return { x, y, alpha, s };
+  }
+  return {
+    letter: 'E', caption: 'Citation gate', keyT: 3.95,
+    label: 'Citation rows rise to a gate. The gate checks each row against a ledger; rows with a ledger entry pass with a tick, and a row without one stops at the gate.',
+    svg() {
+      let s = `<line x1="${GATE_X0}" x2="${GATE_X0}" y1="${GATE_Y - 4}" y2="${GATE_Y + 4}" class="stroke-ink" stroke-opacity="0.6" stroke-width="1"/>`
+        + `<line x1="${GATE_X1}" x2="${GATE_X1}" y1="${GATE_Y - 4}" y2="${GATE_Y + 4}" class="stroke-ink" stroke-opacity="0.6" stroke-width="1"/>`;
+      const half = ROW_W / 2;
+      for (const { j, L } of INSTANCES) {
+        const row = ROWS[j];
+        s += `<g data-row data-j="${j}" data-l="${L}" opacity="0" transform="translate(${ROW_X} ${ENTER_Y})">`
+          + `<rect x="${-half}" y="-6" width="${ROW_W}" height="12" rx="2" class="fill-surface stroke-line" stroke-width="1"/>`
+          + `<circle data-halo cx="${-half + 9}" cy="0" r="2.2" fill="none" class="stroke-glow" stroke-width="1" stroke-opacity="0"/>`
+          + (row.entry ? `<circle cx="${-half + 9}" cy="0" r="2.2" class="fill-glow"/>` : `<circle cx="${-half + 9}" cy="0" r="2.2" fill="none" class="stroke-muted" stroke-width="1"/>`)
+          + `<rect x="${-half + 17}" y="-1.1" width="${row.w}" height="2.2" rx="1.1" class="fill-ink" fill-opacity="0.72"/>`
+          + `<text x="-2" y="2" class="fill-muted font-mono" font-size="5.6" letter-spacing="0.3">${row.src}</text>`
+          + (row.entry
+            ? `<path data-tick class="stroke-accent" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`
+            : `<text data-tag x="${half - 6}" y="2" text-anchor="end" class="fill-ink font-mono" font-size="5.6" letter-spacing="0.3" opacity="0">NO LEDGER ENTRY</text>`)
+          + '</g>';
+      }
+      s += `<line data-gate-l x1="${GATE_X0}" x2="${ROW_X}" y1="${GATE_Y}" y2="${GATE_Y}" class="stroke-ink" stroke-opacity="0.6" stroke-width="1"/>`
+        + `<line data-gate-r x1="${ROW_X}" x2="${GATE_X1}" y1="${GATE_Y}" y2="${GATE_Y}" class="stroke-ink" stroke-opacity="0.6" stroke-width="1"/>`
+        + `<line data-gate-flash x1="${GATE_X0}" x2="${GATE_X1}" y1="${GATE_Y}" y2="${GATE_Y}" class="stroke-ink" stroke-width="1.4" stroke-opacity="0"/>`
+        + `<line data-scan x1="0" x2="0" y1="${GATE_Y}" y2="${GATE_Y}" class="stroke-glow" stroke-width="1.6" stroke-opacity="0" stroke-linecap="round"/>`;
+      return s;
+    },
+    overlay: () => `<span class="caption">Citation gate</span><span class="atLeft" style="${at(GATE_X0, GATE_Y - 8)}">Ledger check</span>`,
+    setup(root) {
+      const rows = qa(root, '[data-row]').map((g) => ({ g, inst: { j: +g.dataset.j, L: +g.dataset.l }, tick: q(g, '[data-tick]'), halo: q(g, '[data-halo]'), tag: q(g, '[data-tag]') }));
+      const gateL = q(root, '[data-gate-l]'), gateR = q(root, '[data-gate-r]'), flash = q(root, '[data-gate-flash]'), scan = q(root, '[data-scan]');
+      return (t) => {
+        let gap = 0, scanX = -1, flashOp = 0;
+        for (const r of rows) {
+          const st = rowState(t, r.inst), row = ROWS[r.inst.j], sl = st.s;
+          attr(r.g, 'transform', `translate(${(ROW_X + st.x).toFixed(2)} ${st.y.toFixed(2)})`);
+          attr(r.g, 'opacity', op(st.alpha));
+          // Gate check: a 24-unit scan light runs the row's width in 0.3 s (quart); the ledger dot answers.
+          if (sl >= 0.4 && sl < 0.7) scanX = ROW_X - ROW_W / 2 + (ROW_W - 24) * ease(sl, 0.4, 0.3, EASE.quart);
+          const hp = sl >= 0.45 && sl < 0.95 ? (sl - 0.45) / 0.5 : 1;
+          attr(r.halo, 'r', 2.2 * (1 + 2 * ease(sl, 0.45, 0.5, EASE.expo)));
+          attr(r.halo, 'stroke-opacity', op(0.7 * (1 - hp) * (1 - hp)));
+          if (row.entry) {
+            // Gate opens 0.62 to 0.80 (expo) and closes 1.05 to 1.30 (quart).
+            gap = Math.max(gap, (ROW_W / 2 + 4) * ease(sl, 0.62, 0.18, EASE.expo) * (1 - ease(sl, 1.05, 0.25, EASE.quart)));
+            attr(r.tick, 'd', subPath(TICK, 0, TICK.len * ease(sl, 0.95, 0.2, EASE.expo)));
+          } else {
+            if (sl >= 0.8 && sl < 1.3) flashOp = Math.max(flashOp, Math.exp(-(sl - 0.8) / 0.15));
+            attr(r.tag, 'opacity', op(ease(sl, 0.82, 0.15)));
+          }
+        }
+        attr(gateL, 'x2', ROW_X - gap);
+        attr(gateR, 'x1', ROW_X + gap);
+        attr(flash, 'stroke-opacity', op(flashOp));
+        attr(scan, 'x1', scanX < 0 ? 0 : scanX);
+        attr(scan, 'x2', scanX < 0 ? 0 : scanX + 24);
+        attr(scan, 'stroke-opacity', scanX < 0 ? 0 : 1);
+      };
+    },
+  };
+})();
+
+// ================================================================ COVER F: data flow (nodes)
+// Neutral grays only. A webhook packet arrives from the left edge, the queue normalizes it (a ragged outline
+// packet leaves as a solid square), the stream forks to a store for operations and a warehouse for reporting, and
+// the store replicates on to the warehouse. Every node pulses when a packet lands. A wave takes 1.95 s and a new
+// one leaves every 1 s, so two are always in flight; six identical waves per 6 s keep the loop seamless by
+// construction. Edges are orthogonal with 3-unit corners.
+const nodes = (() => {
+  const NODE_W = 68, NODE_H = 22;
+  const NODES = [
+    { key: 'w', label: 'Webhook', x: 58, y: 100 },
+    { key: 'p', label: 'Queue', x: 150, y: 100 },
+    { key: 's', label: 'Store', x: 252, y: 56 },
+    { key: 'b', label: 'Warehouse', x: 252, y: 144 },
+  ];
+  const EDGES = [
+    { pts: [[0, 100], [24, 100]], d: 'M0 100 H24' },
+    { pts: [[92, 100], [116, 100]], d: 'M92 100 H116' },
+    { pts: [[184, 100], [201, 100], [201, 56], [218, 56]], d: 'M184 100 H198 Q201 100 201 97 V59 Q201 56 204 56 H218' },
+    { pts: [[184, 100], [201, 100], [201, 144], [218, 144]], d: 'M184 100 H198 Q201 100 201 103 V141 Q201 144 204 144 H218' },
+    { pts: [[252, 67], [252, 133]], d: 'M252 67 V133' },
+  ];
+  const PATHS = EDGES.map((e) => poly(roundCorners(e.pts, 3)));   // packets and trails follow the drawn corners
+  const LEGS = [                                                // one wave, local seconds 0..2, all on quart
+    { edge: 0, a: 0.0, d: 0.35, raw: true },
+    { edge: 1, a: 0.5, d: 0.35, raw: true },
+    { edge: 2, a: 0.95, d: 0.55, raw: false },
+    { edge: 3, a: 0.95, d: 0.55, raw: false },
+    { edge: 4, a: 1.6, d: 0.35, raw: false },
+  ];
+  const PULSES = [{ node: 0, at: 0.35 }, { node: 1, at: 0.85 }, { node: 2, at: 1.5 }, { node: 3, at: 1.5 }, { node: 3, at: 1.95 }];
+  const WAVE = 2, IN_FLIGHT = 2, TRAIL = 40;
+  const legEls = (fn) => Array.from({ length: IN_FLIGHT }).flatMap(() => LEGS.map(fn)).join('');
+  return {
+    letter: 'F', caption: 'Data flow', keyT: 1.15,
+    label: 'Four linked system nodes in gray. A webhook packet enters, a queue normalizes it, the stream forks to a store for operations and a warehouse for reporting, and the store replicates on to the warehouse.',
+    svg() {
+      let s = EDGES.map((e) => `<path d="${e.d}" fill="none" class="stroke-viz-gray-1" stroke-opacity="0.3" stroke-width="1"/>`).join('');
+      s += legEls(() => `<path data-trail fill="none" class="stroke-viz-gray-2" stroke-width="1.5" stroke-opacity="0"/>`);
+      for (const n of NODES) {
+        s += `<g><rect data-node-halo x="${n.x - NODE_W / 2}" y="${n.y - NODE_H / 2}" width="${NODE_W}" height="${NODE_H}" rx="4" fill="none" class="stroke-viz-gray-2" stroke-width="1" stroke-opacity="0"/>`
+          + `<rect data-node x="${n.x - NODE_W / 2}" y="${n.y - NODE_H / 2}" width="${NODE_W}" height="${NODE_H}" rx="4" class="fill-bg stroke-viz-gray-1" stroke-width="1" stroke-opacity="0.5"/></g>`;
+      }
+      s += legEls((leg) => (leg.raw
+        ? `<rect data-packet width="8" height="5.5" rx="0.8" fill="none" class="stroke-viz-gray-2" stroke-width="1" opacity="0"/>`
+        : `<rect data-packet width="5.5" height="5.5" rx="0.8" class="fill-viz-gray-2" opacity="0"/>`));
+      return s;
+    },
+    overlay: () => `<span class="caption">Data flow</span>`
+      + NODES.map((n) => `<span class="at" style="${at(n.x, n.y)};color:var(--viz-gray-2)">${n.label}</span>`).join(''),
+    setup(root) {
+      const packets = qa(root, '[data-packet]'), trails = qa(root, '[data-trail]'), halos = qa(root, '[data-node-halo]'), frames = qa(root, '[data-node]');
+      return (t) => {
+        const glow = [0, 0, 0, 0];
+        const best = NODES.map(() => ({ o: 0, sc: 1 }));
+        for (let k = 0; k < IN_FLIGHT; k++) {
+          const w = mod(t + (k * WAVE) / IN_FLIGHT, WAVE);
+          LEGS.forEach((leg, li) => {
+            const i = k * LEGS.length + li;
+            const u = ease(w, leg.a, leg.d, EASE.quart);
+            const on = w >= leg.a && w < leg.a + leg.d + 0.04;
+            const pl = PATHS[leg.edge], head = u * pl.len;
+            const [x, y] = pointAt(pl, head);
+            attr(packets[i], 'x', x - (leg.raw ? 4 : 2.75));
+            attr(packets[i], 'y', y - 2.75);
+            attr(packets[i], 'opacity', on ? 1 : 0);
+            // Trail: the last 40 units of the edge behind the packet.
+            attr(trails[i], 'd', w < leg.a ? '' : subPath(pl, head - TRAIL, head));
+            attr(trails[i], 'stroke-opacity', op(w < leg.a ? 0 : on ? 0.85 : 0.85 * (1 - ease(w, leg.a + leg.d, 0.25))));
+          });
+          // Pulse: the outline grows 1 to 1.3 over 0.5 s (expo) and fades; the node frame brightens with it.
+          for (const p of PULSES) {
+            const age = w - p.at;
+            if (age < 0 || age > 0.5) continue;
+            const u = age / 0.5;
+            glow[p.node] = Math.max(glow[p.node], 1 - u);
+            const o = 0.7 * (1 - u) * (1 - u);
+            if (o > best[p.node].o) best[p.node] = { o, sc: 1 + 0.3 * ease(age, 0, 0.5, EASE.expo) };
+          }
+        }
+        halos.forEach((h, i) => {
+          const n = NODES[i], b = best[i];
+          attr(h, 'transform', `translate(${n.x} ${n.y}) scale(${b.sc.toFixed(3)}) translate(${-n.x} ${-n.y})`);
+          attr(h, 'stroke-opacity', op(b.o));
+        });
+        frames.forEach((f, i) => attr(f, 'stroke-opacity', op(0.5 + 0.45 * glow[i])));
+      };
+    },
+  };
+})();
+
+const COVERS = { terrain, steps, folders, planes, ledger, nodes };
+
+// ---------------------------------------------------------------- MOUNT: one 16:10 cover box per cover
+// k scales every stroke width once at setup (1 at a 576 px cover; the film scales the cover as one picture).
+function mount(kind, host, k = 1) {
+  const C = COVERS[kind];
+  const root = document.createElement('div');
+  root.className = 'frame theater';
+  root.setAttribute('role', 'img');
+  root.setAttribute('aria-label', `Cover ${C.letter}: ${C.caption}`);
+  root.innerHTML = `<svg class="svg" viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">${C.svg()}</svg>`
+    + `<div class="overlay" aria-hidden="true">${C.overlay()}</div>`;
+  host.appendChild(root);
+  if (k !== 1) {
+    for (const el of qa(root, '[stroke-width]')) el.setAttribute('stroke-width', fmt(Number(el.getAttribute('stroke-width')) * k));
+    for (const el of qa(root, '[stroke-dasharray]')) el.setAttribute('stroke-dasharray', el.getAttribute('stroke-dasharray').split(' ').map((v) => fmt(v * k)).join(' '));
+  }
+  return { root, draw: C.setup(root, k) };
+}
+
+// ---------------------------------------------------------------- LAB: renderAt(t) under the render contract
+if (LAB) {
+  const stage = document.getElementById('stage');
+  const one = COVERS[Q.get('c')] ? Q.get('c') : null;
+  const [W, H] = one ? LAB_SIZE.one : LAB_SIZE.grid;
+  window.MOTION = { width: W, height: H, fps: 60, duration: LOOP_S, loop: true, poster: one ? COVERS[one].keyT : 0 };
+  window.__ready = false;
+  stage.className = one ? 'one' : 'grid';
+  const mounted = [];
+  for (const kind of one ? [one] : ORDER) {
+    const cell = document.createElement('div');
+    stage.appendChild(cell);
+    const { draw } = mount(kind, cell, (one ? W : STROKE_REF) / STROKE_REF);
+    if (!one) cell.insertAdjacentHTML('beforeend', `<span class="tag">${COVERS[kind].letter}</span>`);
+    // The grid shows every cover at its key frame on frame 0; one cover alone runs on its raw loop time.
+    mounted.push({ draw, phase: one ? 0 : COVERS[kind].keyT });
+  }
+  /** freezeCovers(t): every cover draws loop time t (plus its phase). It is the whole render contract. */
+  window.renderAt = (t) => { for (const m of mounted) m.draw(mod(t + m.phase, LOOP_S)); };
+  window.renderAt(0);
+  const done = () => { window.__ready = true; };
+  document.fonts.load('500 14px "JetBrains Mono"').then(() => document.fonts.ready).then(done, done);
+}
+
+// ---------------------------------------------------------------- LIVE: one rAF clock, visible covers only
+if (!LAB) {
+  // Keep the inline player out of the live page: this listener runs before the player's and stops it.
+  window.addEventListener('load', (e) => e.stopImmediatePropagation());
+  if (REDUCED) document.documentElement.classList.add('reduced');
+  const grid = document.getElementById('grid'), pauseBtn = document.getElementById('pause');
+  const phone = matchMedia('(max-width: 767px)'), fine = matchMedia('(hover: hover) and (pointer: fine)');
+  const speedFor = (hot) => (hot ? SPEED.hot : SPEED.rest) * (phone.matches ? SPEED.mobile : 1);
+  const subs = [], byRoot = new Map();
+  let raf = 0, last = 0, paused = false, lastInput = null;
+
+  // Speed is the only state. It eases toward its target with a 0.3 s time constant, so the phase never jumps;
+  // pause and the 12 s idle rule set the target to 0 and every loop glides to a stop, then the clock sleeps.
+  function frame(now) {
+    if (lastInput === null) lastInput = now;
+    const dt = last ? Math.min(SPEED.maxDt, (now - last) / 1000) : 0;
+    last = now;
+    const k = 1 - Math.exp(-dt / SPEED.tau);
+    const resting = paused || now - lastInput > SPEED.idle * 1000;
+    let live = 0;
+    for (const s of subs) {
+      if (!s.visible) continue;
+      const goal = resting ? 0 : s.target;
+      s.speed += (goal - s.speed) * k;
+      if (goal === 0 && s.speed < 0.004) { s.speed = 0; continue; }
+      s.t = (s.t + dt * s.speed) % LOOP_S;
+      s.draw(s.t);
+      live++;
+    }
+    if (live) raf = requestAnimationFrame(frame);
+    else { raf = 0; last = 0; }
+  }
+  const wake = () => { if (!raf && subs.some((s) => s.visible)) { last = 0; raf = requestAnimationFrame(frame); } };
+  const input = (e) => { if (e && typeof e.timeStamp === 'number' && lastInput !== null) lastInput = e.timeStamp; wake(); };
+
+  const io = new IntersectionObserver((entries) => {
+    for (const en of entries) { const s = byRoot.get(en.target); if (s) s.visible = en.isIntersecting; }
+    wake();
+  }, { rootMargin: '60px 0px' });
+
+  for (const kind of ORDER) {
+    const C = COVERS[kind];
+    const li = document.createElement('li');
+    li.className = 'card';
+    li.innerHTML = `<div class="host"></div><p class="meta" id="meta-${kind}"><span class="letter">${C.letter}</span>${C.label}</p>`;
+    grid.appendChild(li);
+    const { root, draw } = mount(kind, li.querySelector('.host'));
+    root.setAttribute('aria-describedby', `meta-${kind}`);
+    if (REDUCED) { draw(C.keyT); continue; }                     // static twin: the key frame, no clock
+    const s = { draw, t: C.keyT, speed: speedFor(false), target: speedFor(false), visible: false, hot: false };
+    subs.push(s);
+    byRoot.set(root, s);
+    draw(s.t);                                                  // never blank: the key frame paints first
+    io.observe(root);
+    if (fine.matches) {
+      li.addEventListener('pointerenter', (e) => { s.hot = true; s.target = speedFor(true); input(e); });
+      li.addEventListener('pointerleave', (e) => { s.hot = false; s.target = speedFor(false); input(e); });
+    }
+  }
+  if (!REDUCED) {
+    phone.addEventListener('change', () => { for (const s of subs) s.target = speedFor(s.hot); wake(); });
+    for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll']) window.addEventListener(type, input, { passive: true });
+    pauseBtn.addEventListener('click', (e) => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Play loops' : 'Pause loops';
+      input(e);
+    });
+  }
+}
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

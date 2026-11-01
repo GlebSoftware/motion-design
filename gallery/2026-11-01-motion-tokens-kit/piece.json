@@ -1,0 +1,52 @@
+{
+  "title": "Motion tokens kit",
+  "slug": "motion-tokens-kit",
+  "date": "2026-11-01",
+  "kind": "both",
+  "engine": "seek",
+  "tags": [
+    "alikhver",
+    "tokens",
+    "easing",
+    "springs",
+    "contours",
+    "specimen",
+    "loop"
+  ],
+  "source": {
+    "project": "alikhver-com"
+  },
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "src"
+  ],
+  "poster": "poster.png",
+  "contact": "contact.png",
+  "stills": null,
+  "perf": null,
+  "prompt": "prompt.md",
+  "process": "PROCESS.md",
+  "director": {
+    "type": "both",
+    "genre": "loop",
+    "scope": "site",
+    "modules": [
+      "loader",
+      "transition",
+      "micro",
+      "text-reveal"
+    ],
+    "status": "saved"
+  },
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration": 8,
+  "loop": true,
+  "notes": "The alikhver.com motion backbone: eases, durations, staggers, springs as zeta and Hz, springs as CSS linear(), and seeded contour generators, all pure functions of t. The specimen runs every token with a JS marker and its CSS twin.",
+  "scan": {
+    "at": "2026-11-01T18:14:13.850Z",
+    "hits": 0
+  }
+}

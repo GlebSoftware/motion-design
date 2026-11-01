@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio Hop: three.js product shot template</title>
+<!--
+  BRIEF
+  GOAL:   a product-shot loop with weight: a satin ceramic speaker cube anticipates, hops a
+          quarter turn, lands with a squash, and settles while a glint crosses it.
+  OUTPUT: one self-contained HTML file, three.js 0.186.1 from jsDelivr (importmap), 1080x1080.
+  TIME:   6 s loop, 60 fps = 360 frames, 120 BPM (beat = 30 frames). Takeoff and landing on beats.
+  MODEL:  1 unit = 10 cm. Cube 2.4, 0.32 edge radius. Top: dark grille disc r 0.66, chrome ring
+          r 0.72 tube 0.05, accent LED r 0.07. A quarter turn per loop keeps the loop seamless
+          because the cube is symmetric.
+  LOOK:   ceramic F4F1EC (roughness 0.38, clearcoat 0.35, clearcoat roughness 0.12), chrome
+          (metalness 1, roughness 0.06), grille 1C1B1A, LED accent FF5A1F. Seamless backdrop F0EDE8.
+          Key FFF4E8 2.4 from upper front left with soft PCF shadows (radius 6), rim FFFFFF 2.2
+          from upper back right, room-environment reflections at 0.55, neutral tone mapping.
+          Contact shadow opacity 0.5 that softens and fades as the cube rises.
+  SHOTS:  0.0-0.85 hold, glint crosses · 0.85-1.0 anticipation: squash 4%, hold 3 frames ·
+          1.0 takeoff (stretch 6%), parabolic arc 0.7 high, quarter turn on a spring (zeta 0.6) ·
+          1.5 landing on beat 3 (30 frames of air), squash 9%, spring back zeta 0.5 ·
+          LED pulse on landing · 2.0-6.0 settle and hold while the camera drifts.
+  CAMERA: fov 30, never parked: azimuth 24 +/- 9 degrees on a whole-cycle cosine, elevation
+          17 degrees, distance 11, a 0.7 push-in on the takeoff that eases back from 3.0 s.
+  BANNED: bloom, neon, particles, dark backgrounds, spinning turntables, text, lens flares.
+  QA:     stills at 0.95, 1.05, 1.25, 1.52, 2.0; audit (seam); render with --gpu --blur 4.
+  three.js r186 traps: PCFSoftShadowMap was removed (use PCFShadowMap + shadow.radius);
+  TextGeometry takes `depth` (it was `height` in r160). Pin the version and name params right.
+-->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d0d; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; overflow: hidden; background: #F0EDE8; }
+  #stage canvas { display: block; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+window.MOTION = { width: 1080, height: 1080, fps: 60, duration: 6, loop: true, poster: 1.3, bpm: 120 };
+window.__ready = false;
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// ---------------------------------------------------------------- TOKENS
+const { width: W, height: H } = window.MOTION;
+const COLORS = { backdrop: 0xF0EDE8, ceramic: 0xF4F1EC, grille: 0x1C1B1A, accent: 0xFF5A1F, key: 0xFFF4E8 };
+const CUBE = { size: 2.4, radius: 0.32 };
+const T = { antic: [0.85, 1.0], takeoff: 1.0, land: 1.5, hop: 0.7 };   // beats 2 and 3 at 120 BPM
+const CAM = { fov: 30, dist: 11, elev: 17, az: 24, azSwing: 9, push: 0.7 };
+
+// ---------------------------------------------------------------- PURE HELPERS
+const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const easeInCubic = (x) => x * x * x;
+function spring(t, zeta = 0.7, f = 2) {
+  if (t <= 0) return 0;
+  const w = 2 * Math.PI * f;
+  if (zeta >= 1) return 1 - Math.exp(-w * t) * (1 + w * t);
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + ((zeta * w) / wd) * Math.sin(wd * t));
+}
+function springTrack(t, keys, zeta, f) {
+  let v = keys[0][1];
+  for (let i = 1; i < keys.length; i++) v += (keys[i][1] - keys[i - 1][1]) * spring(t - keys[i][0], zeta, f);
+  return v;
+}
+
+// ---------------------------------------------------------------- SCENE
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;            // r186: PCFSoft was folded into PCF + radius
+document.getElementById('stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COLORS.backdrop);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(CAM.fov, W / H, 0.1, 100);
+
+const key = new THREE.DirectionalLight(COLORS.key, 2.4);
+key.position.set(-6, 9, 7);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.radius = 6;
+key.shadow.bias = -0.0004;
+Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 30 });
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xffffff, 2.2);
+rim.position.set(5, 6, -8);
+scene.add(rim);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xE8E2D8, 0.35));
+
+// seamless floor in the backdrop color, catching the key's shadow
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: COLORS.backdrop, roughness: 1 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// contact shadow: a radial gradient that softens and fades with height (deterministic canvas texture)
+const cs = document.createElement('canvas'); cs.width = cs.height = 256;
+const g = cs.getContext('2d'), grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+grad.addColorStop(0, 'rgba(30,26,22,1)'); grad.addColorStop(0.45, 'rgba(30,26,22,.55)'); grad.addColorStop(1, 'rgba(30,26,22,0)');
+g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cs), transparent: true, depthWrite: false }));
+contact.rotation.x = -Math.PI / 2; contact.position.y = 0.002;
+scene.add(contact);
+
+// the product: pivot at the base so squash and stretch happen from the floor
+const pivot = new THREE.Group();
+scene.add(pivot);
+const body = new THREE.Mesh(
+  new RoundedBoxGeometry(CUBE.size, CUBE.size, CUBE.size, 8, CUBE.radius),
+  new THREE.MeshPhysicalMaterial({ color: COLORS.ceramic, roughness: 0.38, clearcoat: 0.35, clearcoatRoughness: 0.12 }),
+);
+body.position.y = CUBE.size / 2;
+body.castShadow = true;
+pivot.add(body);
+const top = CUBE.size + 0.001;
+const grille = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.02, 96), new THREE.MeshStandardMaterial({ color: COLORS.grille, roughness: 0.62 }));
+grille.position.y = top;
+pivot.add(grille);
+const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 32, 128), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.06 }));
+ring.rotation.x = Math.PI / 2; ring.position.y = top + 0.01;
+pivot.add(ring);
+const ledMat = new THREE.MeshStandardMaterial({ color: COLORS.accent, emissive: COLORS.accent, emissiveIntensity: 0.4, roughness: 0.3 });
+const led = new THREE.Mesh(new THREE.SphereGeometry(0.07, 32, 16), ledMat);
+led.position.y = top + 0.02;
+pivot.add(led);
+
+// ---------------------------------------------------------------- renderAt(t)
+window.renderAt = (t) => {
+  const { duration } = window.MOTION;
+  t = ((t % duration) + duration) % duration;
+  const phase = t / duration;
+
+  // anticipation: squash 4% into the beat, eased in, held 3 frames before takeoff
+  const antic = easeInCubic(seg(t, T.antic[0], T.antic[1] - 3 / 60)) * (t < T.takeoff ? 1 : 0);
+  // height: a parabola is the honest arc for a hop
+  const u = seg(t, T.takeoff, T.land);
+  const y = u > 0 && u < 1 ? 4 * T.hop * u * (1 - u) : 0;
+  // squash/stretch: stretch on takeoff, squash on landing, springing back (volume preserved)
+  const sy = (1 - 0.04 * antic) * springTrack(t, [[0, 1], [T.takeoff, 1.06], [T.takeoff + 0.12, 1], [T.land, 0.91], [T.land + 0.05, 1]], 0.5, 4.5);
+  const sxz = 1 / Math.sqrt(sy);
+  // a quarter turn on a spring that overshoots and settles (the cube is symmetric, so frame 360 == 0)
+  const turn = (Math.PI / 2) * spring(t - (T.takeoff + 0.06), 0.6, 1.4);
+
+  pivot.position.y = y;
+  pivot.scale.set(sxz, sy, sxz);
+  pivot.rotation.y = turn;
+  ledMat.emissiveIntensity = 0.4 + 2.6 * Math.exp(-Math.max(0, t - T.land) * 6) * (t >= T.land ? 1 : 0);
+
+  const lift = y / T.hop;
+  contact.scale.setScalar(CUBE.size * 1.5 * (1 + 0.35 * lift) * sxz);
+  contact.material.opacity = 0.5 * (1 - 0.6 * lift);
+
+  // glint: the environment turns once per loop, so reflections sweep and come back
+  scene.environmentRotation.y = Math.PI * 2 * phase;
+
+  // camera: soft whole-cycle orbit, a push-in on the takeoff that settles back
+  const push = springTrack(t, [[0, 0], [T.takeoff, 1], [3.0, 0]], 1, 0.8);
+  const az = THREE.MathUtils.degToRad(CAM.az + CAM.azSwing * Math.cos(2 * Math.PI * phase));
+  const el = THREE.MathUtils.degToRad(CAM.elev);
+  const dist = CAM.dist - CAM.push * push;
+  const target = new THREE.Vector3(0, CUBE.size * 0.55 + 0.25 * lift, 0);
+  camera.position.set(target.x + dist * Math.cos(el) * Math.sin(az), target.y + dist * Math.sin(el), target.z + dist * Math.cos(el) * Math.cos(az));
+  camera.lookAt(target);
+
+  renderer.render(scene, camera);
+};
+
+window.renderAt(0);
+window.__ready = true;
+</script>
+<!-- motion-kit:player -->
+<script>
+/* motion-kit player v1: lives between the motion-kit:player marker comments, right before
+   </body>; lab/inline-kit.mjs keeps every piece's copy in sync with this file. It owns the only clock in the page, so the piece itself stays a pure
+   function of t.
+
+   Modes (URL):
+     piece.html            preview: plays on a loop, scaled to fit, HUD at the bottom
+     piece.html?t=2.5      frozen at exactly 2.5 s (what reviewers and screenshots use)
+     piece.html?render=1   idle: the lab renderer drives renderAt(t) itself
+     &hud=0 / &hud=1       hide or force the HUD
+
+   HUD keys: Space play/pause · ←/→ 1 frame · Shift+←/→ 10 frames · Home start · End last frame
+             [ ] speed · G thirds/safe-area guides · H hide HUD · C copy "frame N (t s)"
+
+   The piece declares:  window.MOTION = { width, height, fps, duration, loop }
+   and defines:         window.renderAt = (t) => { ...draw exactly time t... }
+   (or only uses CSS/WAAPI animations: the player seeks document.getAnimations()).
+   Set window.__ready = false while loading assets and true when ready. */
+(function () {
+  var M = Object.assign({ width: 1080, height: 1080, fps: 30, duration: 6, loop: true }, window.MOTION || {});
+  window.MOTION = M;
+  var q = new URLSearchParams(location.search);
+  var render = q.has('render'), frozen = q.has('t') && !render;
+  var showHud = q.has('hud') ? q.get('hud') !== '0' : !render && !frozen;
+  var stage = document.getElementById('stage');
+  var N = Math.round(M.duration * M.fps);
+  var t = frozen ? parseFloat(q.get('t')) || 0 : 0, playing = !render && !frozen, speed = 1, last = 0;
+
+  function draw(time) {
+    var tt = M.loop ? ((time % M.duration) + M.duration) % M.duration : Math.min(time, M.duration);
+    var drawFn = typeof window.renderAt === 'function' ? window.renderAt : window.seek;
+    if (typeof drawFn === 'function') drawFn(tt);
+    if (!M.skipDocumentAnimations) document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = tt * 1000; });
+    if (hud) paintHud(tt);
+  }
+
+  function fit() {
+    if (!stage) return;
+    stage.style.width = M.width + 'px'; stage.style.height = M.height + 'px';
+    if (render || (frozen && !q.has('fit'))) { stage.style.transform = ''; return; }
+    var room = window.innerHeight - (hud ? 56 : 0);
+    var s = Math.min(window.innerWidth / M.width, room / M.height);
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(' + (window.innerWidth - M.width * s) / 2 + 'px,' + (room - M.height * s) / 2 + 'px) scale(' + s + ')';
+  }
+
+  var hud = null, label, bar, guides;
+  function buildHud() {
+    hud = document.createElement('div');
+    hud.setAttribute('data-motion-hud', '');
+    hud.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#111c;backdrop-filter:blur(8px);color:#eee;font:500 12px/1 ui-monospace,Consolas,monospace;z-index:2147483647;user-select:none';
+    hud.innerHTML = '<button data-k="play" style="all:unset;cursor:pointer;width:28px;text-align:center;font-size:15px">❚❚</button>' +
+      '<span data-k="label" style="min-width:210px;cursor:copy" title="click to copy"></span>' +
+      '<input data-k="bar" type="range" min="0" max="' + (N - 1) + '" step="1" style="flex:1;accent-color:#d97757">' +
+      '<span data-k="speed" style="cursor:pointer;min-width:34px;text-align:right">1x</span>';
+    document.body.appendChild(hud);
+    label = hud.querySelector('[data-k=label]'); bar = hud.querySelector('[data-k=bar]');
+    hud.querySelector('[data-k=play]').onclick = toggle;
+    label.onclick = copyFrame;
+    hud.querySelector('[data-k=speed]').onclick = function () { cycleSpeed(1); };
+    bar.oninput = function () { playing = false; t = bar.value / M.fps; draw(t); };
+    guides = document.createElement('div');
+    guides.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;z-index:2147483646;' +
+      'background:linear-gradient(90deg,transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0),' +
+      'linear-gradient(transparent calc(33.33% - .5px),#0ff8 0 calc(33.33% + .5px),transparent 0 calc(66.66% - .5px),#0ff8 0 calc(66.66% + .5px),transparent 0);outline:1px dashed #f0f8;outline-offset:-' + Math.round(Math.min(M.width, M.height) * 0.05) + 'px';
+    if (stage) stage.appendChild(guides);
+  }
+  function paintHud(tt) {
+    var f = Math.min(N - 1, Math.round(tt * M.fps));
+    label.textContent = 'frame ' + String(f).padStart(4, '0') + '/' + (N - 1) + '  ' + tt.toFixed(3) + 's';
+    bar.value = f;
+    hud.querySelector('[data-k=play]').textContent = playing ? '❚❚' : '▶';
+  }
+  function toggle() { playing = !playing; last = performance.now(); if (playing) requestAnimationFrame(tick); draw(t); }
+  function step(n) { playing = false; t = (Math.round(t * M.fps) + n) / M.fps; if (M.loop) t = ((t % M.duration) + M.duration) % M.duration; else t = Math.max(0, Math.min(t, (N - 1) / M.fps)); draw(t); }
+  function cycleSpeed(dir) { var s = [0.25, 0.5, 1, 2]; speed = s[(s.indexOf(speed) + dir + s.length) % s.length]; hud.querySelector('[data-k=speed]').textContent = speed + 'x'; }
+  function copyFrame() { var f = Math.round(t * M.fps); var s = 'frame ' + f + ' (' + t.toFixed(3) + ' s)'; if (navigator.clipboard) navigator.clipboard.writeText(s); label.textContent = 'copied: ' + s; }
+  function tick(now) {
+    if (!playing) return;
+    t += ((now - last) / 1000) * speed; last = now;
+    if (!M.loop && t >= M.duration + 1.2) t = 0;   // preview only: hold the end 1.2 s, then replay
+    draw(t);
+    requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (showHud) buildHud();
+    fit();
+    window.addEventListener('resize', fit);
+    if (render) return;               // the renderer calls renderAt(t) itself
+    draw(t);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { draw(t); });
+    if (playing) { last = performance.now(); requestAnimationFrame(tick); }
+    window.addEventListener('keydown', function (e) {
+      if (!hud && e.key !== 'h' && e.key !== 'H') return;
+      if (e.code === 'Space') { e.preventDefault(); toggle(); }
+      else if (e.key === 'ArrowRight') step(e.shiftKey ? 10 : 1);
+      else if (e.key === 'ArrowLeft') step(e.shiftKey ? -10 : -1);
+      else if (e.key === 'Home') { playing = false; t = 0; draw(t); }
+      else if (e.key === 'End') { playing = false; t = (N - 1) / M.fps; draw(t); }
+      else if (e.key === ']') cycleSpeed(1);
+      else if (e.key === '[') cycleSpeed(-1);
+      else if (e.key === 'g' || e.key === 'G') { if (guides) guides.style.display = guides.style.display === 'none' ? 'block' : 'none'; }
+      else if (e.key === 'c' || e.key === 'C') copyFrame();
+      else if (e.key === 'h' || e.key === 'H') { if (hud) { hud.style.display = hud.style.display === 'none' ? 'flex' : 'none'; } }
+    });
+    window.__player = { play: function () { if (!playing) toggle(); }, pause: function () { playing = false; draw(t); }, seek: function (s) { playing = false; t = s; draw(t); }, get t() { return t; } };
+  }
+
+  function whenReady(cb) {
+    (function wait() { if (window.__ready === false || window.ready === false) return requestAnimationFrame(wait); cb(); })();
+  }
+  if (render) { fit(); return; }     // no clock, no rAF: the renderer owns time
+  if (document.readyState === 'complete') whenReady(start);
+  else window.addEventListener('load', function () { whenReady(start); });
+})();
+</script>
+<!-- /motion-kit:player -->
+</body>
+</html>

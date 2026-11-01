@@ -1,0 +1,111 @@
+/* Cover box: 16:10, theater tokens (the element also carries .theater), 1 px strokes at any size. */
+.frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--radius-chip);
+  background: var(--bg);
+  container-type: inline-size;
+  isolation: isolate;
+  contain: layout paint;
+}
+
+.svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: hidden;
+}
+
+.svg * {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Labels and readouts: real px type that stays legible from a 320 px phone cover to an 800 px feature cover. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: clamp(8px, 2.4cqw, 11px);
+  line-height: 1.25;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Anchored at a cover-space point (left/top in percent), centered on it. */
+.at {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.atLeft {
+  position: absolute;
+  transform: translate(0, -50%);
+}
+
+.atRight {
+  position: absolute;
+  transform: translate(-100%, -50%);
+}
+
+/* A two-word station label folds onto two centered lines on a narrow cover (cover B: "Review link").
+   Above about 333 px of cover width the type scales with the cover (2.4cqw), so the gap between labels
+   holds at about 2.5 characters (clean at a 1440 px page); below it the 8 px floor keeps the type while
+   the stations close in, and one-line labels run together (1280 px desktop, phones). */
+@container (max-width: 340px) {
+  .fold {
+    white-space: normal;
+    width: min-content;
+    text-align: center;
+  }
+}
+
+.caption {
+  position: absolute;
+  left: 4.5%;
+  top: 6.5%;
+  opacity: 0.72;
+}
+
+.corner {
+  position: absolute;
+  right: 4.5%;
+  top: 6.5%;
+  text-align: right;
+}
+
+.foot {
+  position: absolute;
+  left: 4.5%;
+  bottom: 6%;
+}
+
+.footRight {
+  position: absolute;
+  right: 4.5%;
+  bottom: 6%;
+  text-align: right;
+  opacity: 0.72;
+}
+
+.ink {
+  color: var(--ink);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Proper names that carry their own case. */
+.keepCase {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
