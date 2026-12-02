@@ -219,7 +219,7 @@ sheet before any final), which steps are heavy, the stop-and-ask thresholds, and
 
 | Rows | Covers | Applies to |
 |---|---|---|
-| G1 to G11 | sections present, one-sentence goal, adjectives carry numbers, no U+2013/U+2014, each number once, nothing invented, open questions carry defaults, bans tagged, executor can start, density, public-safe | every prompt |
+| G1 to G11 | sections present, one-sentence goal, adjectives carry numbers, no hedges or "X, not Y", each number once, nothing invented, open questions carry defaults, bans tagged, executor can start, density, public-safe | every prompt |
 | V1 to V11 | frame math, beats on the grid, whole bars, holds, one hero per shot, palette and contrast, deliverables, licensing, works muted, phone safety, loop closure | video, and the film part of both |
 | W1 to W7 | component blocks, scroll maps, frame 0 and LCP, phones, the 5 s ambient rule, input parity, budgets and tools | web, and the site part of both |
 | B1 | LAB lines, the CUES table, film rows tied to cues | both |
@@ -273,11 +273,11 @@ briefs: read them every run, list them in A4, and keep them out of this skill.
   reads "000" before its data.
 - Never dead: a page left open stays alive cheaply; a film never freezes longer than 0.5 s without a push.
 - No AI-default look; the ban list grows each round with the failure that earned each line.
-- Writing: no U+2013 or U+2014, no "X, not Y", no hedges, in copy and in the prompt.
+- Writing: no "X, not Y", no hedges, in copy and in the prompt.
 - Reviews happen on a Surface Pro 9: 1536x864 at DPR 1.25, Iris Xe, 16 GB, small SSD.
 - He directs by feeling, outcome and reference and reverses a decision that failed, so every prompt plans a gate and dated rounds.
-- Finished pieces are pushed to the public library repo once save-piece's PII scan is clean; the prompt stays clean
-  from the first draft so the push never stalls.
+- Finished pieces reach the public library repo through a pull request Gleb merges, never a direct push; the prompt
+  stays clean for save-piece's PII scan from the first draft so the pull request never stalls.
 - 60 s ads ask for a licensed track first; a synthesized score is the fallback.
 
 ## References

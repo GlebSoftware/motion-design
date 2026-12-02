@@ -82,7 +82,7 @@ motion-design skill's `references/machine.md`). Light tests run first. Heavy one
 
 | # | Test | Command | Class | Pass |
 |---|---|---|---|---|
-| 1 | Static scan | `audit.mjs <proto.html> --copy` for the prototype; the `rg` scan below for changed repo files | light | 0 hits left after reading each one |
+| 1 | Static scan | `audit.mjs <proto.html>` for the prototype; the `rg` scan below for changed repo files | light | 0 hits left after reading each one |
 | 2 | Named stills | `stills.mjs <proto.html> --named stills.json --sheet --size 1536x864`, again with `--size 1920x1080` and with `--size 390x844 --query tier=phone`; add `--gpu` for WebGL. Hover, focus and pressed states are rows too (the LAB line maps them to t) | light (2D), heavy (WebGL) | every still matches its "should" line; one sentence per still; 1 to 2 fixes per round |
 | 3 | Frame-exact seek | `audit.mjs <proto.html>` (`--gpu` for WebGL) | light (2D), heavy (WebGL) | no FAIL (determinism, console errors, network hosts) |
 | 4 | Swipe landings | `stills.mjs <proto.html> --named landings.json --sheet`: one row per 311 px desktop swipe and per 750 px phone flick (the phone rows with `--size 390x844 --query tier=phone`), t taken from the SCROLL MAP's px table through the LAB line; `perf.mjs <url> --scroll` runs the real swipes on the integrated page | light (2D), heavy (perf) | each landing sits in a hold, at least 60 px from a move |
@@ -95,7 +95,7 @@ motion-design skill's `references/machine.md`). Light tests run first. Heavy one
 | 11 | WebKit | no lab command yet. C5 records "WebKit: not run"; Gleb checks once on an iPhone when the piece pins, sizes in lvh or uses WebGL | none | URL-bar resizes neither restart nor re-measure; sticky works; fallbacks run |
 | 12 | Interrupts | no lab command yet. Code read against each component's INPUT line; Gleb tries rapid hover in and out, a double click mid-transition, back and forward mid-transition, a resize mid-scroll, scrolling back up through a scrub, and a deep link to an anchor | none | no stuck or wrong state |
 | 13 | Console and overflow | `audit.mjs <proto.html> --overflow` (console errors come with every audit) | light (2D), heavy (WebGL) | 0 errors; 0 Motion, R3F or hydration warnings; no `scrollWidth > clientWidth` |
-| 14 | Gallery | `save-piece.mjs <piece or folder> --title "..." --kind web --prompt <file>.director.md --process PROCESS.md --perf perf.json --stills <sheet.jpg> --push` (`--kind both` for dual-mode pieces) | light | PII scan clean; saved and pushed; Part C filled |
+| 14 | Gallery | `save-piece.mjs <piece or folder> --title "..." --kind web --prompt <file>.director.md --process PROCESS.md --perf perf.json --stills <sheet.jpg>` (`--kind both` for dual-mode pieces), then a feature branch and a pull request | light | PII scan clean; saved; PR open; Part C filled |
 
 **Test 1 scan for changed repo files** (Git Bash; read every hit, then fix it or note why it passes):
 

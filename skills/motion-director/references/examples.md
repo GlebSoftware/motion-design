@@ -82,7 +82,7 @@ Success test: the muted 15-frame sheet tells A2 in 2 sentences; the list shows b
 | D8 | One trip. Done. | DRAFT | director | S6 |
 | D9 | Oat milk · Bread · Eggs · Coffee · Rice · Lemons · Soap | DRAFT (generic demo rows) | director | the list UI in B2 |
 | D10 | iOS and Android | DRAFT; shown only once F3 is confirmed | director, states F3 | S8 |
-Copy rules in force: standalone (no CLAUDE.md); no U+2013/U+2014; sentence-case headlines keep their periods; chat as typed.
+Copy rules in force: standalone (no CLAUDE.md); sentence-case headlines keep their periods; chat as typed.
 
 ## A5. Facts and disclosure
 | ID | Claim | Source | Status | Used in |
@@ -366,7 +366,7 @@ Success test: the loop check shows no seam from f 479 to f 0 over 3 plays, and H
 | ID | Text (verbatim) | Status | Source | Where |
 |---|---|---|---|---|
 | L1 | make things move | LOCKED words (Gleb, 2026-11-01); case decided: lowercase, no period | ramble | S1 to S4 |
-Copy rules in force: standalone piece (no project CLAUDE.md); no U+2013/U+2014; lowercase with no period (A8 row 1).
+Copy rules in force: standalone piece (no project CLAUDE.md); lowercase with no period (A8 row 1).
 
 ## A5. Facts and disclosure
 None: the piece makes no claims.
@@ -586,7 +586,7 @@ desk1536 passes the always-web frame rule.
 | L5 | Adaptive noise cancelling. | LOCKED (Gleb, 2026-11-01) | batch 1, F2 | C1 caption 02 |
 | L6 | Three tip sizes in the box. | LOCKED (Gleb, 2026-11-01) | batch 1, F3 | C1 caption 03 |
 | D1 | 01 / 03 · 02 / 03 · 03 / 03 | DRAFT (caption eyebrows) | director | C1 captions |
-Copy rules in force: the repo's CLAUDE.md (sentence case, no exclamation marks); no U+2013/U+2014; captions keep
+Copy rules in force: the repo's CLAUDE.md (sentence case, no exclamation marks); captions keep
 their periods.
 
 ## A5. Facts and disclosure
@@ -900,7 +900,7 @@ Success test: INP stays at 200 ms or less over 20 rapid clicks per control (perf
 | D1 | Email address copied | DRAFT | director | C5 toast |
 | D2 | Open | DRAFT | director | C6 card link |
 | D3 | {CONTACT_EMAIL from src/content/site.ts} | data-bound; never typed into this file | the repo | C5, copied to the clipboard |
-Copy rules in force: the repo's CLAUDE.md (sentence case, no exclamation marks); no U+2013/U+2014; button labels
+Copy rules in force: the repo's CLAUDE.md (sentence case, no exclamation marks); button labels
 stay as the repo writes them.
 
 ## A5. Facts and disclosure
@@ -1200,7 +1200,7 @@ Primary deliverable: site; the film follows on the cue table.
 | L6 | Three tip sizes in the box. | LOCKED (Gleb, 2026-11-01) | F3 | caption 03, film S8 |
 | L7 | {STORE_URL from src/content/site.ts} | LOCKED (data-bound) | the repo | film S11 |
 | D1 | 01 / 03 · 02 / 03 · 03 / 03 | DRAFT (caption eyebrows) | director | C1 captions (site only) |
-Copy rules in force: (as in section 3); no U+2013/U+2014.
+Copy rules in force: (as in section 3).
 
 ## A5. Facts and disclosure
 | ID | Claim | Source | Status | Used in |

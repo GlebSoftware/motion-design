@@ -1,6 +1,6 @@
 // audit.mjs: check a piece against the render contract before spending time on a full render.
 //
-//   node audit.mjs <piece.html> [--flashes] [--copy] [--overflow] [--reduced] [--size WxH] [--fps N] [--query k=v] [--gpu]
+//   node audit.mjs <piece.html> [--flashes] [--overflow] [--reduced] [--size WxH] [--fps N] [--query k=v] [--gpu]
 //
 // Static: clocks, timers, unseeded randomness, CSS transitions, rAF outside the player,
 //         unpinned CDN imports, missing window.MOTION / window.renderAt.
@@ -8,9 +8,7 @@
 //          histories and after a reload must be pixel-identical), loop seam (the jump from
 //          frame N-1 to frame 0 should look like any other frame step), and with --flashes
 //          the WCAG limit of 3 flashes per second.
-// --copy      U+2013/U+2014 in visible text at the start, middle and end (FAIL); in the tab title, ARIA labels,
-//             hidden text, script strings (canvas text the DOM never holds) and CSS content (WARN).
-// --overflow  horizontal overflow at the viewport (scrollWidth > clientWidth) at the same three times, with the
+// --overflow  horizontal overflow at the viewport (scrollWidth > clientWidth) at the start, middle and end, with the
 //             elements that stick out. Audit web prototypes at the device size: --size 390x844.
 // --reduced   reloads live (no ?render) with prefers-reduced-motion: reduce and ?reduced=1; FAIL when __ready
 //             never turns true or the page is blank; WARN when anything still animates.
@@ -23,8 +21,7 @@ import { diff } from './lib/compose.mjs';
 
 const args = parseArgs();
 const file = args._[0];
-if (!file) { console.log('usage: node audit.mjs <piece.html> [--flashes] [--copy] [--overflow] [--reduced] [--size WxH] [--query k=v]'); process.exit(1); }
-const DASH = `[${String.fromCharCode(0x2013, 0x2014)}]`;   // Gleb's rule: no en or em dash in copy
+if (!file) { console.log('usage: node audit.mjs <piece.html> [--flashes] [--overflow] [--reduced] [--size WxH] [--query k=v]'); process.exit(1); }
 
 const results = [];
 const pass = (m) => results.push(['PASS', m]);
@@ -53,33 +50,6 @@ if (src) {
     }
   }
   if (!/window\.MOTION\s*=/.test(src)) warn('no window.MOTION = { width, height, fps, duration, loop } declared: tools fall back to 1080x1080 @30fps 6s');
-}
-
-// ---- copy, static half: strings in scripts (canvas text) and CSS content, which the DOM walk cannot see ----
-const staticCopy = [];
-if (args.copy && src) {
-  const dash = new RegExp(DASH);
-  const player = src.match(/<!--\s*motion-kit:player\s*-->[\s\S]*<!--\s*\/motion-kit:player\s*-->/);
-  const skip = (at) => player && at >= player.index && at < player.index + player[0].length;
-  for (const [re, kind] of [[/<script\b[^>]*>([\s\S]*?)<\/script>/gi, 'script'], [/<style\b[^>]*>([\s\S]*?)<\/style>/gi, 'style']]) {
-    for (const m of src.matchAll(re)) {
-      const start = m.index + m[0].indexOf(m[1]);
-      if (skip(start)) continue;
-      const first = src.slice(0, start).split('\n').length;
-      let inBlock = false;
-      m[1].split('\n').forEach((line, k) => {
-        let code = line;
-        if (inBlock) { const e = code.indexOf('*/'); if (e < 0) return; code = code.slice(e + 2); inBlock = false; }
-        code = code.replace(/\/\*[\s\S]*?\*\//g, '');
-        const open = code.indexOf('/*');
-        if (open >= 0) { code = code.slice(0, open); inBlock = true; }
-        if (kind === 'script') code = code.replace(/(^|[^:'"`\\])\/\/.*$/, '$1');
-        if (!dash.test(code)) return;
-        if (kind === 'style' && !/content\s*:/.test(code)) return;
-        staticCopy.push(`copy: dash in ${kind === 'script' ? 'a script string (canvas or injected text?)' : 'CSS content'} at line ${first + k}: ${code.trim().slice(0, 70)}`);
-      });
-    }
-  }
 }
 
 const browser = await launchBrowser({ gpu: !!args.gpu, label: `audit ${basename(file)}` });
@@ -164,28 +134,9 @@ try {
     if (worst > 3) fail(`${worst} flashes within one second (WCAG max 3)`); else pass(`flashes: at most ${worst} per second`);
   }
 
-  // ---- copy and overflow: sampled at the first, middle and last frame ----
+  // ---- overflow: sampled at the first, middle and last frame ----
   const times = [...new Set([0, spec.duration / 2, (N - 1) / spec.fps].map((t) => Math.round(t * spec.fps) / spec.fps))];
   const at = (list) => `t ${list.map((t) => t.toFixed(2)).join(', ')} s`;
-  if (args.copy) {
-    const seen = new Map();
-    for (const t of times) {
-      await seek(page, t);
-      for (const h of await page.evaluate(scanCopy, DASH)) {
-        const key = `${h.kind}|${h.where}|${h.text}`;
-        const prev = seen.get(key);
-        if (!prev) seen.set(key, { ...h, at: [t] });
-        else { prev.at.push(t); prev.shown = prev.shown || h.shown; }
-      }
-    }
-    const hits = [...seen.values()];
-    for (const h of hits) {
-      if (h.kind === 'text' && h.shown) fail(`copy: dash in visible text "${h.text}" (${h.where}, ${at(h.at)}): use "to" for ranges, or a comma, colon or parentheses`);
-      else warn(`copy: dash in ${h.kind === 'text' ? 'hidden text' : h.kind} "${h.text}" (${h.where})`);
-    }
-    for (const s of staticCopy) warn(s);
-    if (!hits.length && !staticCopy.length) pass(`copy: no U+2013/U+2014 in visible text (${at(times)}), the title, labels, script strings or CSS content`);
-  }
   if (args.overflow) {
     let worst = null;
     for (const t of times) {
@@ -243,40 +194,6 @@ try {
 }
 
 // ---- page-side scanners (serialized into the page by page.evaluate) ----
-function scanCopy(dashSrc) {
-  const re = new RegExp(dashSrc);
-  const out = [];
-  const sel = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''}`;
-  const snip = (s) => { const i = s.search(re); return s.slice(Math.max(0, i - 30), i + 30).replace(/\s+/g, ' ').trim(); };
-  // rendered text counts wherever it sits on the page (people scroll); hidden, transparent and HUD text does not
-  const shown = (el) => {
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height) return false;
-    let o = 1;
-    for (let p = el; p; p = p.parentElement) {
-      const cs = getComputedStyle(p);
-      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-      o *= Number(cs.opacity);
-    }
-    return o > 0.05;
-  };
-  const walk = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    const p = n.parentElement;
-    if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName) || p.closest('[data-motion-hud]') || !re.test(n.data)) continue;
-    out.push({ kind: 'text', text: snip(n.data), where: sel(p), shown: shown(p) });
-  }
-  for (const el of document.querySelectorAll('[aria-label],[title],[alt],[placeholder],[aria-description]')) {
-    if (el.closest('[data-motion-hud]')) continue;
-    for (const a of ['aria-label', 'title', 'alt', 'placeholder', 'aria-description']) {
-      const v = el.getAttribute(a);
-      if (v && re.test(v)) out.push({ kind: `${a} attribute`, text: snip(v), where: sel(el), shown: false });
-    }
-  }
-  if (re.test(document.title)) out.push({ kind: 'tab title', text: snip(document.title), where: 'title', shown: false });
-  return out;
-}
-
 function scanOverflow() {
   const de = document.documentElement, b = document.body;
   const vw = de.clientWidth;

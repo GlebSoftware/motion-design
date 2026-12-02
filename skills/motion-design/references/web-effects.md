@@ -42,7 +42,7 @@ and production builds: `references/machine.md` section 5. Motion APIs: `referenc
 
 ```bash
 P=qa/hero-proto/index.html
-node "$LIB/lab/audit.mjs" $P --copy --overflow --reduced                        # light for 2D; add --gpu for WebGL (heavy)
+node "$LIB/lab/audit.mjs" $P --overflow --reduced                               # light for 2D; add --gpu for WebGL (heavy)
 node "$LIB/lab/stills.mjs" $P --named stills.json --sheet --size 1536x864
 node "$LIB/lab/stills.mjs" $P --named stills.json --sheet --size 1920x1080
 node "$LIB/lab/stills.mjs" $P --named stills.json --sheet --size 390x844 --query tier=phone

@@ -355,7 +355,7 @@ Cross-project. They apply unless he says otherwise, and each one came from a rev
 | Legibility | labels on every figure; counts land whole (never typed digit by digit); text never moves while read; holds long enough to read; nothing reads "000" before its data | round-2 bans in `ban-list.md` Learned |
 | Never dead or frozen | a page left open stays alive cheaply (render on demand, stops off screen); a film never freezes longer than 0.5 s without a push | "dead snow" between set pieces lost the eye |
 | No AI-default look | the ban list grows each round, each line with the failure that earned it | "avoid an AI look" with nothing named swaps one default for another |
-| Writing | no U+2013 or U+2014; no "X, not Y"; no hedges; in copy and in the prompt | his standing rule, checked by regex in QA |
+| Writing | no "X, not Y"; no hedges; in copy and in the prompt | his standing rule, checked by regex in QA |
 | Review machine | Surface Pro 9: 1536x864 at DPR 1.25, Iris Xe, 16 GB, small SSD | budgets set on other hardware missed his machine |
 | How he directs | by feeling, outcome and reference; he reverses a decision that failed, so every prompt plans a gate and dated rounds | the dated overrides stacked in past motion docs |
 | Public library | finished pieces are pushed to github.com/GlebSoftware/motion-design once save-piece's PII scan is clean; prompts keep client data out from the first draft | the scan catches contact data and secrets, and only the director knows which names belong to clients |

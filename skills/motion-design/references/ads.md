@@ -37,7 +37,7 @@ render contract; every cut and aspect is data inside it, so a 30 s master, its 1
    `graph` on the carrier, `onion` on the hero landing. Fix the 3 worst notes per round.
 5. **Sound** (B5): synthesized from `MOTION_SCORE`, or the licensed track (sections 8 and 9).
 6. **Checks:** safe-area extent per aspect (section 5), contrast read off the stills over moving grounds, a 2-sentence
-   muted summary from the contact sheet that matches A2, `audit --flashes --copy`.
+   muted summary from the contact sheet that matches A2, `audit --flashes`.
 7. **Low-res pass** of the whole master, then the final, streamed, by scene segments (section 10).
 8. **Cutdowns, then aspects, one at a time:** 9:16, then 16:9, then 1:1 (4:5 when asked). One browser, one agent.
 9. **Per deliverable:** poster per aspect, contact sheet, the cut's `score.wav`, its cue sheet (`AD.beatmap().events`
@@ -46,7 +46,7 @@ render contract; every cut and aspect is data inside it, so a 30 s master, its 1
 
 ```bash
 P=ad.html; Q="cut=30&aspect=9x16"
-node "$LIB/lab/audit.mjs" $P --flashes --copy --query "$Q"             # each cut and aspect audits on its own
+node "$LIB/lab/audit.mjs" $P --flashes --query "$Q"                    # each cut and aspect audits on its own
 node "$LIB/lab/probe.mjs" $P --expr "AD.beatmap()" --query "$Q"          # the gate's beat map (C1)
 node "$LIB/lab/stills.mjs" $P --named page --sheet-only --query "$Q"     # the gate's named stills
 node "$LIB/lab/sheet.mjs" $P --count 15 --query "$Q"                     # one frame per bar at 120 BPM
