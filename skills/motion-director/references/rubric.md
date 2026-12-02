@@ -43,7 +43,7 @@ prose words. It is a light job: no browser, no lab lock.
 | G1 | auto | Sections for TYPE | every section the section 4 matrix requires is present and non-empty; no `<...>` or `{decide}` left outside A7 | fill it from `genres-video.md` or `modules-web.md`; an unknown only Gleb can answer gets the default in place, tagged TO CONFIRM, plus an A7 row. Data-bound counts (`{NAME from path}`) are fine |
 | G2 | | One-sentence goal | A2 is one sentence of 30 words or fewer that names the viewer, the action or feeling, and a budget (seconds, swipes, frames) | rewrite from the slot map; when no action or feeling can be inferred, ask M-GOAL |
 | G3 | auto | No adjective without a number | outside A1, A2, A4 and A5 table rows (verbatim copy and claims), B8 (bans name what to avoid), quoted or backticked words and file names (`clean.mjs`), each of these shares its line with a number: premium, clean, modern, sleek, smooth, dynamic, fun, playful, cool, cinematic, epic, bold, vibrant, punchy, snappy, elegant, minimal, polished, professional, engaging, beautiful, energetic, satisfying, subtle, dramatic, warm | translate with `interview.md` section 5, or delete the word. A preset name counts as the word (SNAPPY), so it sits on a line with its numbers |
-| G4 | auto | Gleb's characters and writing | no U+2013 or U+2014 anywhere in the file (FAIL); no hedge (maybe, probably, perhaps, might, sort of, I think) and no "X, not Y" in Parts A and B outside A1 and quotes (WARN) | ranges become "to"; pauses become commas, colons or parentheses. Pasted ramble text is the usual source. A hedge becomes the decision, or an A7 row with its default |
+| G4 | auto | Gleb's writing | no hedge (maybe, probably, perhaps, might, sort of, I think) and no "X, not Y" in Parts A and B outside A1 and quotes (WARN) | A hedge becomes the decision, or an A7 row with its default |
 | G5 | auto | Single source for numbers | no token name carries two values; timeline rows cite token names | keep the B2 or B3 value and replace the duplicate with the token name; two deliberate values become two tokens |
 | G6 | | Nothing invented | every on-screen string traces to an L line, a D line with no factual claim, or an F row with a source; counts are data-bound; no testimonials, ratings, customer names or roadmap features unless supplied | delete the string, or move it to A7; a claim inside a D line moves to A5 as TO CONFIRM |
 | G7 | | Questions carry defaults | every A7 row has a default and says what it blocks; nothing unresolved is buried in Part B | add the default; move a buried "TBD" into A7 |
@@ -92,12 +92,9 @@ For TYPE both, run these on the COMPONENT blocks.
 
 ## 6. By hand, when the linter is missing
 
-The auto rows are arithmetic and string scans, so they run fine without the script. Two that are easy to get wrong:
+The auto rows are arithmetic and string scans, so they run fine without the script. One that is easy to get wrong:
 
 ```bash
-# G4: list every U+2013 or U+2014 with its line number
-node -e "const d=String.fromCharCode(8211,8212);require('fs').readFileSync(process.argv[1],'utf8').split('\n').forEach((l,i)=>[...l].some(c=>d.includes(c))&&console.log(i+1,l))" <file>
-
 # V6: WCAG contrast for one pair
 node -e "const L=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]};const[a,b]=process.argv.slice(1).map(L);console.log(((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)).toFixed(2))" "#1C1B1A" "#F0EDE8"
 ```

@@ -46,7 +46,7 @@ node "$LIB/lab/audit.mjs" piece.html                          # contract: determ
 node "$LIB/lab/stills.mjs" piece.html --t 0,1.5,3 --sheet     # exact frames on one labeled sheet
 node "$LIB/lab/render.mjs" piece.html --mp4                   # streamed MP4, frame-exact
 node "$LIB/lab/lint-director.mjs" prompts/directed/x.director.md
-node "$LIB/lab/save-piece.mjs" piece.html --title "Name" --kind video --prompt x.director.md --process PROCESS.md --push
+node "$LIB/lab/save-piece.mjs" piece.html --title "Name" --kind video --prompt x.director.md --process PROCESS.md   # then commit on a feature branch and open a PR (not --push)
 node "$LIB/lab/watch.mjs" --every 10                          # the 10-minute ping for long runs (in the background)
 ```
 

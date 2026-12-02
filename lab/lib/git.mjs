@@ -18,8 +18,7 @@ export async function syncLibrary(message, paths = ['-A']) {
   if (add.status !== 0) { console.warn(`  [git] add failed: ${add.stderr.trim()}`); return false; }
   const staged = git('diff', '--cached', '--quiet');
   if (staged.status === 0) { console.log('  [git] nothing new to commit'); return true; }
-  const body = `${message}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
-  const commit = git('commit', '-m', body);
+  const commit = git('commit', '-m', message);
   if (commit.status !== 0) { console.warn(`  [git] commit failed: ${commit.stderr.trim() || commit.stdout.trim()}`); return false; }
   const push = git('push');
   if (push.status !== 0) { console.warn(`  [git] committed locally but push failed (run \`git -C "${LIBRARY_DIR}" push\` later): ${push.stderr.trim()}`); return false; }

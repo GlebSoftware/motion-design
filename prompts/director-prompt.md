@@ -56,7 +56,7 @@ Success test: <a check that a named still, a count or a tool can prove>.
 |---|---|---|---|---|
 | L1 | <...> | LOCKED (Gleb, <date>) | <ramble / file:line> | <shot or component> |
 | D1 | <...> | DRAFT | director | <...> |
-Copy rules in force: <project CLAUDE.md rules>; no U+2013/U+2014; <case rule>.
+Copy rules in force: <project CLAUDE.md rules>; <case rule>.
 
 ## A5. Facts and disclosure
 | ID | Claim | Source | Status | Used in |
@@ -170,8 +170,8 @@ names, figures and contact data replaced by [client], [figure], [contact] (rule 
 5. **No adjective without a number** outside A1 quotes and the A2 goal sentence. Feelings go through the feel tables in
    the motion-director skill's `references/interview.md`: "premium" becomes an ease, a duration and a spring.
    `lint-director.mjs` flags the usual offenders (rubric G3).
-6. **Gleb's writing rules apply to the prompt itself:** no U+2013 or U+2014 characters, ranges written with "to", no
-   "X, not Y" contrasts, no hedges. Project copy rules come from the project's `CLAUDE.md` and are listed in A4.
+6. **Gleb's writing rules apply to the prompt itself:** no "X, not Y" contrasts, no hedges. Project copy rules come
+   from the project's `CLAUDE.md` and are listed in A4.
 7. **Edits happen in place.** The new value replaces the old one and the old value stays inline with its version:
    `HOLD C 1.2 s (v1: 1.5 s)`. A dated line goes into Revisions with Gleb's words. Superseded blocks move to `# Archive`.
    A motion doc that stacked dated overrides above an untouched body went stale in four places on a past site, and the
@@ -202,7 +202,7 @@ names, figures and contact data replaced by [client], [figure], [contact] (rule 
 | Versions | `v<N>` in the title; every edit bumps N and adds a Revisions line. |
 | Status flow | `draft` → `approved` (Gleb says go) → `building` → `built` → `saved` (gallery path written into the header's GALLERY). |
 | At save | `save-piece.mjs <piece> --kind <type> --prompt <this file>` copies it to `gallery/<date>-<slug>/prompt.md`. Without `--prompt`, save-piece picks up a sibling `*.director.md`. The library file stays as the record. |
-| Push | Finished pieces are pushed by default (`--push`, Gleb's standing instruction) once save-piece's PII scan is clean. Any hit, or Gleb saying not to, keeps the save local. |
+| Push | Finished pieces reach GitHub through a pull request: save locally (no `--push`, which commits to the current branch with an AI co-author line and pushes), commit on a feature branch, open a PR, Gleb merges. Any PII scan hit is fixed before the commit. |
 | Index | `catalog.mjs` lists `prompts/directed/` (title, type, status, date) in `CATALOG.md` under "Directed prompts". |
 
 ## 4. Sections by TYPE

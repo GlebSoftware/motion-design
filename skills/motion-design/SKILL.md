@@ -146,7 +146,7 @@ Full track: `references/web-effects.md` (module recipes, the `__fx` contract, st
 2. **Prototype standalone first** (the project's `qa/<piece>-proto/` or a scratch folder) under the render contract plus the live contract: one `drawFrame`, `renderAt(t)` for frame-exact stills, an on-demand live loop. This keeps the dev server out of the iteration loop; on the last site it was the biggest disk and RAM consumer.
 3. Gate on named stills from the prototype (`stills --named`) at desk1536, desk1920 and phone390, plus `?reduced=1`.
 4. Integrate into `src/` after approval. Dev server rules: `references/machine.md`.
-5. Live QA on a production build, through `heavy.mjs` (`references/machine.md` has the sequence): the dev server once served truncated chunks that looked like hydration bugs. `perf.mjs` for timing (`--scroll`, `--device phone390 --throttle 4`, `--idle 5`); `audit --reduced --overflow --copy` on the prototype.
+5. Live QA on a production build, through `heavy.mjs` (`references/machine.md` has the sequence): the dev server once served truncated chunks that looked like hydration bugs. `perf.mjs` for timing (`--scroll`, `--device phone390 --throttle 4`, `--idle 5`); `audit --reduced --overflow` on the prototype.
 6. Acceptance: the 14 tests in `$LIB/prompts/always-web.md` plus the prompt's overrides, one C5 line each ("not run" where no lab command exists yet), numbers into `perf.json`.
 7. Save the standalone prototype as the gallery entry (it renders a poster and contact sheet), the integrated component files via `--also`, with prompt, PROCESS and `--perf perf.json`. Stop every server this run started.
 
@@ -232,15 +232,15 @@ Save every finished piece without asking; it is a copy. Fill Part C first (save-
 node "$LIB/lab/save-piece.mjs" piece.html --title "Liquid Chrome" --kind video \
   --prompt "$LIB/prompts/directed/2026-11-01-liquid-chrome.director.md" --process PROCESS.md \
   --project "$PWD" --engine three --tags "loop,3d" --notes "why it is worth keeping" \
-  --stills stills-sheet.jpg --push
+  --stills stills-sheet.jpg
 ```
 
 - `--kind video|web|both` is required. Web and both add `--perf perf.json`; component files go in with `--also a.tsx,b.ts`; `--poster img` covers pieces that need their app to run. Without `--prompt`, save-piece picks up a sibling `*.director.md`.
 - **PROCESS.md** is the bare minimum another agent needs to rebuild or adapt the piece: start point (template or gallery piece), engine and pinned versions, build steps, review rounds with frame numbers or u, the render or ship commands, how to adapt it (where copy, colors, timing and data live), gotchas, resources used. save-piece warns when it is a stub.
 - **What stays out:** frame folders, MP4 and GIF masters (the HTML is the master), more than about 1 MB of code and data (save-piece warns over 1 MB and refuses over 10 MB without `--big`), font files without a license file (swap to Geist and note it in PROCESS.md). Copy becomes props or sample data.
-- **The repo is public** (github.com/GlebSoftware/motion-design), and Gleb's standing instruction is to push finished pieces, so pass `--push` by default. save-piece scans for contact data and secrets first, lists every hit and refuses `--push` on any. Fix the hits, or save locally and tell Gleb. A scan cannot know which names belong to clients, so client names, client figures, research data, personal contact data (email, phone, vCard, resume, portrait) and credentials stay out of the code and the prompt from the start. Gleb's GA monogram is his own public mark and may appear. Skip `--push` when Gleb says so.
+- **The repo is public** (github.com/GlebSoftware/motion-design). Do not pass `--push`: it commits to the checked-out branch (normally `main`), pushes, and adds an AI co-author line (`lab/lib/git.mjs`), all of which the global software guide forbids. Save locally, then commit the piece on a feature branch and open a pull request; Gleb merges. save-piece scans every save for contact data and secrets and lists each hit; fix the hits before committing, or tell Gleb. A scan cannot know which names belong to clients, so client names, client figures, research data, personal contact data (email, phone, vCard, resume, portrait) and credentials stay out of the code and the prompt from the start. Gleb's GA monogram is his own public mark and may appear.
 - Set the prompt's STATUS to `saved` and its GALLERY line to the gallery path.
-- Report: what was made, the gallery path (pushed or local), which frames you reviewed and what you fixed, your decisions if Gleb was away, the follow-up count. Offer the one obvious next note.
+- Report: what was made, the gallery path and the pull request link, which frames you reviewed and what you fixed, your decisions if Gleb was away, the follow-up count. Offer the one obvious next note.
 
 ## Direction in one screen
 

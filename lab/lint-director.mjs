@@ -2,7 +2,7 @@
 //
 //   node lint-director.mjs <file.director.md> [--json] [--all]
 //
-// Rows: G1 sections for TYPE, G3 adjectives carry numbers, G4 no U+2013/U+2014 (plus hedge and "X, not Y" WARNs),
+// Rows: G1 sections for TYPE, G3 adjectives carry numbers, G4 hedges and "X, not Y" (WARN only),
 // G5 one value per token, G10 density (Part A lines, prose words; WARN only), V1 frame math, V2 beats on the grid
 // (and every "beat N (f M)" pair in B4 and B6), V4 holds from the landing and words per shot (A4 "labels" exempt
 // from the word cap), V6 palette and contrast, W1 component blocks complete. TYPE comes from the header (> TYPE: video | web | both); rows that do not apply print n/a.
@@ -299,16 +299,9 @@ const shots = { rows: [], col: {} };
   }
 }
 
-// ---- G4: Gleb's characters ------------------------------------------------------------------------------------
+// ---- G4: Gleb's writing ---------------------------------------------------------------------------------------
 {
-  const r = row('G4', 'No U+2013 or U+2014');
-  const dash = /[\u2013\u2014]/g;
-  allLines.forEach((l, k) => {
-    for (const m of l.matchAll(dash)) {
-      const at = m.index;
-      r.findings.push({ line: k + 1, level: 'FAIL', msg: `${m[0] === '\u2014' ? 'U+2014 em dash' : 'U+2013 en dash'} in "${l.slice(Math.max(0, at - 25), at + 25).trim()}": use "to" for ranges, or a comma, colon or parentheses` });
-    }
-  });
+  const r = row('G4', 'Hedges and "X, not Y"');
   // Gleb's writing rules in Parts A and B (A1 quotes him, so it is out of scope): hedges and "X, not Y" WARN.
   const HEDGE = /\b(maybe|probably|perhaps|possibly|might|sort of|kind of|I think|I guess|somewhat)\b/i;
   for (let i = 0; i < lines.length; i++) {
